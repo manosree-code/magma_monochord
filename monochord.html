@@ -498,13 +498,20 @@
 
     const PROGRESS_KEY = 'magma_monochord_progress_v1';
     const LEVEL_3_REQUIRED = 2; // Complete any 2 challenges to unlock Level 3: Magma Core
+    const LEVEL_4_REQUIRED = 4; // Complete any 4 challenges to unlock Level 4: Ember Vault
 
     let completedPuzzles = new Set();
     let level3Unlocked = false;
+    let level4Unlocked = false;
+    let level4Completed = false;
+    let level5Unlocked = false;
     try {
       const saved = JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}');
       if (Array.isArray(saved.completed)) completedPuzzles = new Set(saved.completed);
       level3Unlocked = Boolean(saved.level3Unlocked) || completedPuzzles.size >= LEVEL_3_REQUIRED;
+      level4Unlocked = Boolean(saved.level4Unlocked) || completedPuzzles.size >= LEVEL_4_REQUIRED;
+      level4Completed = Boolean(saved.level4Completed);
+      level5Unlocked = Boolean(saved.level5Unlocked) || level4Completed;
     } catch (_) {
       // Ignore storage errors
     }
@@ -514,6 +521,9 @@
         localStorage.setItem(PROGRESS_KEY, JSON.stringify({
           completed: Array.from(completedPuzzles),
           level3Unlocked,
+          level4Unlocked,
+          level4Completed,
+          level5Unlocked,
         }));
       } catch (_) {
         // Ignore storage errors
@@ -780,12 +790,32 @@
       },
       {
         name: 'Lvl 3: Magma Core',
-        requiresUnlock: true,
+        requiresUnlock: 'level3',
         description: 'Targets: E2→1/4, B2→1/3, E3→1/2',
         strings: [
           { label: 'E2', baseFreq: 82.41, startRatio: 0.58, targetRatio: 1 / 4, targetLabel: '1/4', thickness: 4.8, color: '#ff9466', glow: '#ff3b14' },
           { label: 'B2', baseFreq: 123.47, startRatio: 0.72, targetRatio: 1 / 3, targetLabel: '1/3', thickness: 3.6, color: '#ffbd70', glow: '#ff7024' },
           { label: 'E3', baseFreq: 164.81, startRatio: 0.84, targetRatio: 1 / 2, targetLabel: '1/2', thickness: 2.6, color: '#ffdf9e', glow: '#ff9a3a' },
+        ],
+      },
+      {
+        name: 'Lvl 4: Ember Vault',
+        requiresUnlock: 'level4',
+        description: 'Targets: A2→2/5, D3→3/5, A3→4/5 (Align all 3 to unlock Lvl 5!)',
+        strings: [
+          { label: 'A2', baseFreq: 110.0, startRatio: 0.25, targetRatio: 2 / 5, targetLabel: '2/5', thickness: 4.5, color: '#ff9a52', glow: '#ff5c1a' },
+          { label: 'D3', baseFreq: 146.83, startRatio: 0.85, targetRatio: 3 / 5, targetLabel: '3/5', thickness: 3.5, color: '#ffc266', glow: '#ff8528' },
+          { label: 'A3', baseFreq: 220.0, startRatio: 0.50, targetRatio: 4 / 5, targetLabel: '4/5', thickness: 2.5, color: '#ffe5a3', glow: '#ffaa44' },
+        ],
+      },
+      {
+        name: 'Lvl 5: Volcanic Heart',
+        requiresUnlock: 'level5',
+        description: 'Targets: C2→1/4, G2→2/5, C3→4/5',
+        strings: [
+          { label: 'C2', baseFreq: 65.41, startRatio: 0.62, targetRatio: 1 / 4, targetLabel: '1/4', thickness: 5.0, color: '#ff7b54', glow: '#ff2e0a' },
+          { label: 'G2', baseFreq: 98.0, startRatio: 0.78, targetRatio: 2 / 5, targetLabel: '2/5', thickness: 3.8, color: '#ffb066', glow: '#ff661a' },
+          { label: 'C3', baseFreq: 130.81, startRatio: 0.35, targetRatio: 4 / 5, targetLabel: '4/5', thickness: 2.8, color: '#ffe082', glow: '#ff9933' },
         ],
       },
     ];
@@ -812,6 +842,14 @@
         assemblyStatus.textContent = `Aligned: ${aligned} / ${strings.length} — Resonance Achieved!`;
         if (celebrate && !assemblyJustCompleted) {
           assemblyJustCompleted = true;
+          if (currentAssemblyIdx === 3 && !level4Completed) {
+            level4Completed = true;
+            level5Unlocked = true;
+            saveProgress();
+            refreshAssemblyButtons();
+            updateTopLevelAndGate();
+            showToast('🔓 Level 4 Complete — Level 5: Volcanic Heart UNLOCKED!');
+          }
           const board = getBoard();
           strings.forEach((s, idx) => {
             setTimeout(() => pluckString(idx, 'left', null, 0.9), idx * 110);
@@ -855,22 +893,44 @@
       }
     });
 
+    function isAssemblyLocked(asm) {
+      if (asm.requiresUnlock === 'level3') return !level3Unlocked;
+      if (asm.requiresUnlock === 'level4') return !level4Unlocked;
+      if (asm.requiresUnlock === 'level5') return !level5Unlocked;
+      return false;
+    }
+
     function refreshAssemblyButtons() {
       Array.from(assemblyBtns.children).forEach((btn, i) => {
         const asm = ASSEMBLIES[i];
-        const locked = Boolean(asm.requiresUnlock && !level3Unlocked);
+        const locked = isAssemblyLocked(asm);
         btn.textContent = locked ? `🔒 ${asm.name}` : asm.name;
         btn.classList.toggle('locked', locked);
         btn.classList.toggle('active', i === currentAssemblyIdx && !locked);
-        btn.title = locked ? `Complete ${LEVEL_3_REQUIRED} ratio challenges to unlock Level 3` : asm.description;
+        if (locked) {
+          btn.title = asm.requiresUnlock === 'level3'
+            ? `Complete ${LEVEL_3_REQUIRED} ratio challenges to unlock Level 3`
+            : asm.requiresUnlock === 'level4'
+              ? `Complete ${LEVEL_4_REQUIRED} ratio challenges to unlock Level 4`
+              : 'Complete Level 4 (Ember Vault) to unlock Level 5';
+        } else {
+          btn.title = asm.description;
+        }
       });
     }
 
     function loadAssembly(idx) {
       const asm = ASSEMBLIES[idx];
-      if (asm.requiresUnlock && !level3Unlocked) {
-        const remaining = Math.max(1, LEVEL_3_REQUIRED - completedPuzzles.size);
-        showToast(`Level 3 locked — complete ${remaining} more ratio challenge${remaining > 1 ? 's' : ''}!`);
+      if (isAssemblyLocked(asm)) {
+        if (asm.requiresUnlock === 'level3') {
+          const remaining = Math.max(1, LEVEL_3_REQUIRED - completedPuzzles.size);
+          showToast(`Level 3 locked — complete ${remaining} more ratio challenge${remaining > 1 ? 's' : ''}!`);
+        } else if (asm.requiresUnlock === 'level4') {
+          const remaining = Math.max(1, LEVEL_4_REQUIRED - completedPuzzles.size);
+          showToast(`Level 4 locked — complete ${remaining} more ratio challenge${remaining > 1 ? 's' : ''}!`);
+        } else {
+          showToast('Level 5 locked — align all 3 strings in Level 4 (Ember Vault) to unlock!');
+        }
         return;
       }
       currentAssemblyIdx = idx;
@@ -1294,10 +1354,14 @@
 
       if (Math.abs(diff) <= p.tolerance) {
         completedPuzzles.add(currentPuzzleIdx);
-        let unlockedNow = false;
+        let unlockedNow = null;
         if (!level3Unlocked && completedPuzzles.size >= LEVEL_3_REQUIRED) {
           level3Unlocked = true;
-          unlockedNow = true;
+          unlockedNow = 'Level 3: Magma Core';
+        }
+        if (!level4Unlocked && completedPuzzles.size >= LEVEL_4_REQUIRED) {
+          level4Unlocked = true;
+          unlockedNow = 'Level 4: Ember Vault';
         }
         saveProgress();
         refreshAssemblyButtons();
@@ -1310,12 +1374,12 @@
         puzzleFeedback.textContent = allDone
           ? `Correct! All ${PUZZLES.length}/${PUZZLES.length} puzzles solved — EXIT GATE UNLOCKED!`
           : unlockedNow
-            ? `Correct! ${p.label} matched — Level 3: Magma Core UNLOCKED!`
+            ? `Correct! ${p.label} matched — ${unlockedNow} UNLOCKED!`
             : `Correct! ${p.label} matched (${Math.round(s.bridgeRatio * 100)}%).`;
         if (allDone) {
           showToast('🚪 Exit Gate Unlocked! Click Exit Gate → in the top-right!');
         } else if (unlockedNow) {
-          showToast('🔓 Level 3 Unlocked: Magma Core!');
+          showToast(`🔓 ${unlockedNow} Unlocked!`);
         }
         pluckString(p.targetStringIndex, 'left', null, 1.0);
         const board = getBoard();
