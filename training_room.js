@@ -127,6 +127,14 @@ function spawnSparks(x, y, count, color) {
   }
 }
 
+// Distance-faded puzzle indicators revealed as the player approaches through the fog
+const puzzleIndicators = [
+  { xRatio: 0.21, yOff: 146, label: '1:2', title: 'Octave' },
+  { xRatio: 0.49, yOff: 222, label: '1:3', title: 'Twelfth' },
+  { xRatio: 0.76, yOff: 158, label: '2:3', title: 'Fifth' },
+  { xRatio: 0.89, yOff: 72, label: '3:4', title: 'Fourth' },
+];
+
 const embers = Array.from({ length: 58 }, () => ({
   x: Math.random(),
   y: Math.random(),
@@ -449,6 +457,76 @@ function drawPlatforms() {
   }
 }
 
+function drawPuzzleIndicators(t) {
+  const sy = getFloorSurfaceY();
+  const px = player.x + player.w / 2;
+  const py = player.y + player.h / 2;
+  const clearDist = 130;
+  const hideDist = Math.max(320, W * 0.42);
+
+  for (let i = 0; i < puzzleIndicators.length; i++) {
+    const ind = puzzleIndicators[i];
+    const ix = W * ind.xRatio;
+    const iy = sy - ind.yOff + Math.sin(t * 2.2 + i) * 4;
+    const dist = Math.hypot(px - ix, py - iy);
+
+    // Fog gradually hides distant puzzle indicators
+    const rawVis = 1 - (dist - clearDist) / (hideDist - clearDist);
+    const vis = Math.max(0.06, Math.min(1, rawVis));
+
+    ctx.save();
+    ctx.globalAlpha = vis;
+
+    // Beacon glow
+    if (vis > 0.2) {
+      ctx.shadowColor = '#ffaa44';
+      ctx.shadowBlur = 16 * vis;
+    }
+
+    // Diamond rune marker
+    ctx.fillStyle = vis > 0.55 ? '#ffdf88' : '#b8683a';
+    ctx.beginPath();
+    ctx.moveTo(ix, iy - 12);
+    ctx.lineTo(ix + 10, iy);
+    ctx.lineTo(ix, iy + 12);
+    ctx.lineTo(ix - 10, iy);
+    ctx.closePath();
+    ctx.fill();
+
+    // Ratio badge text
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(14, 7, 9, 0.85)';
+    ctx.beginPath();
+    ctx.roundRect(ix - 24, iy - 34, 48, 18, 5);
+    ctx.fill();
+
+    ctx.strokeStyle = `rgba(255, 170, 80, ${0.4 + vis * 0.5})`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffe6b8';
+    ctx.font = 'bold 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(ind.label, ix, iy - 21);
+
+    ctx.restore();
+
+    // Soft fog veil thickening over distant indicators
+    const fogCover = 1 - vis;
+    if (fogCover > 0.08) {
+      ctx.save();
+      const veil = ctx.createRadialGradient(ix, iy - 10, 6, ix, iy - 10, 52);
+      veil.addColorStop(0, `rgba(26, 12, 14, ${fogCover * 0.72})`);
+      veil.addColorStop(1, 'rgba(26, 12, 14, 0)');
+      ctx.fillStyle = veil;
+      ctx.beginPath();
+      ctx.arc(ix, iy - 10, 52, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+}
+
 function drawDummy() {
   const sy = getFloorSurfaceY();
   const dx = W * dummy.xRatio;
@@ -539,6 +617,7 @@ function loop(now) {
   drawScenery(t);
   drawFog(t, 'back');
   drawPlatforms();
+  drawPuzzleIndicators(t);
   drawDummy();
   drawPlayer();
   drawFog(t, 'front');
