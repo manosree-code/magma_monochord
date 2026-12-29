@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Final Volcanic Chamber — Giant Central Monochord</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #060305;
+      color: #f6e7dc;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      overflow: hidden;
+      height: 100vh;
+      user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      touch-action: none;
+    }
+    .hud {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      pointer-events: none;
+    }
+    .panel {
+      background: rgba(16, 8, 10, 0.82);
+      border: 1px solid rgba(255, 130, 55, 0.42);
+      border-radius: 12px;
+      padding: 10px 14px;
+      backdrop-filter: blur(6px);
+      box-shadow: 0 6px 26px rgba(0, 0, 0, 0.6);
+      pointer-events: auto;
+      font-size: 12.5px;
+      line-height: 1.45;
+    }
+    .panel h1 {
+      font-size: 15px;
+      font-weight: 800;
+      color: #ffab5e;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-bottom: 3px;
+    }
+    .status {
+      color: #ffd3b0;
+      font-weight: 600;
+      margin-top: 3px;
+    }
+    .status.victory {
+      color: #84f5ad;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    button, a.btn {
+      appearance: none;
+      background: rgba(255, 115, 45, 0.18);
+      border: 1px solid rgba(255, 130, 55, 0.48);
+      color: #ffe4cf;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 8px;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    button:hover, a.btn:hover {
+      background: rgba(255, 115, 45, 0.36);
+      border-color: rgba(255, 180, 100, 0.85);
+    }
+    button.active {
+      background: rgba(255, 125, 40, 0.55);
+      border-color: #ffcf86;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div class="hud">
+    <div class="panel">
+      <h1>Final Volcanic Chamber</h1>
+      <div>Drag the 4 glowing bridges to their complex ratio targets &bull; Click strings to pluck</div>
+      <div class="status" id="statusText">Aligned: 0 / 4 &bull; Targets: 2/5, 3/5, 4/5, 5/8</div>
+    </div>
+
+    <div class="panel controls">
+      <button id="pluckAllBtn" type="button">Pluck All</button>
+      <button id="snapBtn" type="button" class="active">Harmonic Snap: ON</button>
+      <button id="resetBtn" type="button">Reset Bridges</button>
+      <a class="btn" href="monochord.html">&larr; Monochord</a>
+      <a class="btn" href="training_room.html">Training Room</a>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const statusText = document.getElementById('statusText');
+    const pluckAllBtn = document.getElementById('pluckAllBtn');
+    const snapBtn = document.getElementById('snapBtn');
+    const resetBtn = document.getElementById('resetBtn');
+
+    let W = 0;
+    let H = 0;
+    let snapEnabled = true;
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = Math.floor(W * dpr);
+      canvas.height = Math.floor(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    const COMPLEX_RATIOS = [
+      { ratio: 2 / 5, label: '2/5' },
+      { ratio: 1 / 2, label: '1/2' },
+      { ratio: 3 / 5, label: '3/5' },
+      { ratio: 5 / 8, label: '5/8' },
+      { ratio: 2 / 3, label: '2/3' },
+      { ratio: 3 / 4, label: '3/4' },
+      { ratio: 4 / 5, label: '4/5' },
+    ];
+
+    const strings = [
+      { label: 'C2', baseFreq: 65.41, bridgeRatio: 0.22, startRatio: 0.22, targetRatio: 2 / 5, targetLabel: '2/5', thickness: 4.8, color: '#ff9d5c', glow: '#ff4d1a', leftWave: { amp: 0, phase: 0, freq: 160 }, rightWave: { amp: 0, phase: 0, freq: 160 } },
+      { label: 'G2', baseFreq: 98.00, bridgeRatio: 0.84, startRatio: 0.84, targetRatio: 3 / 5, targetLabel: '3/5', thickness: 3.8, color: '#ffc06b', glow: '#ff7722', leftWave: { amp: 0, phase: 0, freq: 160 }, rightWave: { amp: 0, phase: 0, freq: 160 } },
+      { label: 'C3', baseFreq: 130.81, bridgeRatio: 0.48, startRatio: 0.48, targetRatio: 4 / 5, targetLabel: '4/5', thickness: 3.0, color: '#ffdb8a', glow: '#ff9933', leftWave: { amp: 0, phase: 0, freq: 160 }, rightWave: { amp: 0, phase: 0, freq: 160 } },
+      { label: 'E3', baseFreq: 164.81, bridgeRatio: 0.30, startRatio: 0.30, targetRatio: 5 / 8, targetLabel: '5/8', thickness: 2.4, color: '#fff0b8', glow: '#ffbb44', leftWave: { amp: 0, phase: 0, freq: 160 }, rightWave: { amp: 0, phase: 0, freq: 160 } },
+    ];
+
+    // Drifting volcanic fog layers
+    const fogBanks = [
+      ...Array.from({ length: 6 }, (_, i) => ({ x: i / 6, yRatio: 0.26 + (i % 3) * 0.14, wRatio: 0.35, h: 110, speed: 0.012, alpha: 0.09, tint: '145, 78, 66', phase: i })),
+      ...Array.from({ length: 6 }, (_, i) => ({ x: i / 6, yRatio: 0.58 + (i % 2) * 0.12, wRatio: 0.32, h: 80, speed: -0.018, alpha: 0.12, tint: '215, 95, 48', phase: i * 1.6 })),
+      ...Array.from({ length: 5 }, (_, i) => ({ x: i / 5, yRatio: 0.80, wRatio: 0.34, h: 65, speed: 0.025, alpha: 0.15, tint: '255, 118, 45', phase: i * 2.1 })),
+    ];
+
+    // Periodically activating basalt vents
+    const basaltVents = [
+      { xRatio: 0.10, w: 36, h: 34, cycle: 4.0, phase: 0.0, warning: false, warningProgress: 0, active: false },
+      { xRatio: 0.30, w: 32, h: 28, cycle: 4.4, phase: 1.5, warning: false, warningProgress: 0, active: false },
+      { xRatio: 0.70, w: 32, h: 28, cycle: 4.2, phase: 2.3, warning: false, warningProgress: 0, active: false },
+      { xRatio: 0.90, w: 36, h: 34, cycle: 3.9, phase: 0.9, warning: false, warningProgress: 0, active: false },
+    ];
+    const ventPlumes = [];
+    const sparks = [];
+
+    function spawnSparks(x, y, count, color) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 45 + Math.random() * 170;
+        sparks.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - 50, life: 0.4 + Math.random() * 0.5, maxLife: 0.9, r: 1.6 + Math.random() * 2.6, color });
+      }
+    }
+
+    // Web Audio API
+    let audioCtx = null;
+    function playPluck(freq, vol = 0.2) {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (!audioCtx) return;
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+      const safe = Math.max(55, Math.min(2400, freq));
+      const osc = audioCtx.createOscillator();
+      const filter = audioCtx.createBiquadFilter();
+      const gain = audioCtx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(safe, now);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(Math.min(4800, safe * 7), now);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(220, safe * 1.6), now + 1.4);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 2.0);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 2.1);
+    }
+
+    function getBoard() {
+      const padX = Math.max(85, W * 0.12);
+      const w = Math.max(380, W - padX * 2);
+      const h = Math.min(350, Math.max(250, H * 0.48));
+      const x = (W - w) / 2;
+      const y = (H - h) / 2 + 12;
+      const nutX = x + 64;
+      const saddleX = x + w - 64;
+      return { x, y, w, h, nutX, saddleX, span: saddleX - nutX };
+    }
+
+    function getStringY(board, idx) {
+      const top = board.y + 56;
+      const bottom = board.y + board.h - 56;
+      return top + ((bottom - top) / (strings.length - 1)) * idx;
+    }
+
+    let grandResonance = false;
+    function checkAlignment(celebrate = true) {
+      let aligned = 0;
+      for (const s of strings) {
+        if (Math.abs(s.bridgeRatio - s.targetRatio) <= 0.022) aligned += 1;
+      }
+      if (aligned === strings.length) {
+        statusText.className = 'status victory';
+        statusText.textContent = 'GRAND RESONANCE ACHIEVED! All 4 Complex Ratios Aligned!';
+        if (celebrate && !grandResonance) {
+          grandResonance = true;
+          const board = getBoard();
+          strings.forEach((s, idx) => {
+            setTimeout(() => pluckString(idx, 'left', null, 1.0), idx * 110);
+            spawnSparks(board.nutX + s.bridgeRatio * board.span, getStringY(board, idx), 22, '#66ff99');
+          });
+        }
+      } else {
+        grandResonance = false;
+        statusText.className = 'status';
+        statusText.textContent = `Aligned: ${aligned} / 4 • Targets: 2/5, 3/5, 4/5, 5/8`;
+      }
+    }
+
+    function pluckString(idx, seg = 'left', clickX = null, strength = 1) {
+      const s = strings[idx];
+      const board = getBoard();
+      const sy = getStringY(board, idx);
+      const bx = board.nutX + s.bridgeRatio * board.span;
+      if (seg === 'left') {
+        const freq = s.baseFreq / s.bridgeRatio;
+        s.leftWave.amp = 20 * strength;
+        s.leftWave.phase = 0;
+        s.leftWave.freq = freq;
+        playPluck(freq, 0.2 * strength);
+        spawnSparks(clickX ?? (board.nutX + bx) / 2, sy, 10, s.color);
+      } else {
+        const freq = s.baseFreq / Math.max(0.08, 1 - s.bridgeRatio);
+        s.rightWave.amp = 15 * strength;
+        s.rightWave.phase = 0;
+        s.rightWave.freq = freq;
+        playPluck(freq, 0.14 * strength);
+        spawnSparks(clickX ?? (bx + board.saddleX) / 2, sy, 8, '#ff9944');
+      }
+    }
+
+    let activeBridge = -1;
+    canvas.addEventListener('pointerdown', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const board = getBoard();
+      for (let i = 0; i < strings.length; i++) {
+        const sy = getStringY(board, i);
+        const bx = board.nutX + strings[i].bridgeRatio * board.span;
+        if (Math.abs(x - bx) <= 18 && Math.abs(y - sy) <= 24) {
+          activeBridge = i;
+          canvas.setPointerCapture(e.pointerId);
+          return;
+        }
+      }
+      if (x >= board.nutX && x <= board.saddleX) {
+        for (let i = 0; i < strings.length; i++) {
+          const sy = getStringY(board, i);
+          if (Math.abs(y - sy) <= 20) {
+            const bx = board.nutX + strings[i].bridgeRatio * board.span;
+            pluckString(i, x <= bx ? 'left' : 'right', x, 1);
+            return;
+          }
+        }
+      }
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (activeBridge === -1) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const board = getBoard();
+      let ratio = Math.max(0.18, Math.min(0.90, (x - board.nutX) / board.span));
+      if (snapEnabled) {
+        for (const h of COMPLEX_RATIOS) {
+          if (Math.abs(ratio - h.ratio) < 0.018) { ratio = h.ratio; break; }
+        }
+      }
+      strings[activeBridge].bridgeRatio = ratio;
+      checkAlignment(true);
+    });
+
+    canvas.addEventListener('pointerup', (e) => {
+      if (activeBridge !== -1) {
+        pluckString(activeBridge, 'left', null, 0.72);
+        activeBridge = -1;
+        canvas.releasePointerCapture(e.pointerId);
+      }
+    });
+
+    pluckAllBtn.addEventListener('click', () => {
+      strings.forEach((_, i) => setTimeout(() => pluckString(i, 'left', null, 0.9), i * 120));
+    });
+    snapBtn.addEventListener('click', () => {
+      snapEnabled = !snapEnabled;
+      snapBtn.textContent = `Harmonic Snap: ${snapEnabled ? 'ON' : 'OFF'}`;
+      snapBtn.classList.toggle('active', snapEnabled);
+    });
+    resetBtn.addEventListener('click', () => {
+      strings.forEach((s) => { s.bridgeRatio = s.startRatio; });
+      checkAlignment(false);
+    });
+
+    let lastTime = performance.now();
+    function update(dt, t) {
+      const lavaY = H * 0.86;
+      for (const f of fogBanks) {
+        f.x += f.speed * dt;
+        if (f.x > 1.35) f.x = -0.35;
+        if (f.x < -0.35) f.x = 1.35;
+      }
+      for (const v of basaltVents) {
+        const vx = W * v.xRatio;
+        const pos = ((t + v.phase) % v.cycle) / v.cycle;
+        v.warning = pos >= 0.44 && pos < 0.66;
+        v.warningProgress = v.warning ? (pos - 0.44) / 0.22 : 0;
+        v.active = pos >= 0.66 && pos < 0.92;
+        if ((v.warning && Math.random() < 0.22) || (v.active && Math.random() < 0.55)) {
+          ventPlumes.push({
+            x: vx + (Math.random() - 0.5) * v.w * 0.45,
+            y: lavaY - v.h,
+            vx: (Math.random() - 0.5) * 24,
+            vy: v.active ? -160 - Math.random() * 120 : -55 - Math.random() * 45,
+            r: v.active ? 5 + Math.random() * 8 : 2 + Math.random() * 3,
+            life: v.active ? 0.9 : 0.45,
+            maxLife: v.active ? 0.9 : 0.45,
+            hot: v.warning || Math.random() < 0.4,
+          });
+        }
+      }
+      for (let i = ventPlumes.length - 1; i >= 0; i--) {
+        const p = ventPlumes[i];
+        p.x += p.vx * dt; p.y += p.vy * dt; p.r += 14 * dt; p.life -= dt;
+        if (p.life <= 0) ventPlumes.splice(i, 1);
+      }
+      for (const s of strings) {
+        if (s.leftWave.amp > 0.05) {
+          s.leftWave.phase += dt * 36;
+          s.leftWave.amp *= Math.pow(0.14, dt);
+        } else s.leftWave.amp = 0;
+        if (s.rightWave.amp > 0.05) {
+          s.rightWave.phase += dt * 42;
+          s.rightWave.amp *= Math.pow(0.10, dt);
+        } else s.rightWave.amp = 0;
+      }
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const p = sparks[i];
+        p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 220 * dt; p.life -= dt;
+        if (p.life <= 0) sparks.splice(i, 1);
+      }
+    }
+
+    function draw(t) {
+      const lavaY = H * 0.86;
+      const bg = ctx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, '#050204');
+      bg.addColorStop(0.55, '#15080b');
+      bg.addColorStop(0.86, '#38110c');
+      bg.addColorStop(1, '#661a0a');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Lava pool
+      const lavaGrad = ctx.createLinearGradient(0, lavaY, 0, H);
+      lavaGrad.addColorStop(0, '#ff5c14');
+      lavaGrad.addColorStop(1, '#8c1706');
+      ctx.fillStyle = lavaGrad;
+      ctx.fillRect(0, lavaY, W, H - lavaY);
+
+      // Drifting fog (back)
+      for (const f of fogBanks) {
+        const cx = f.x * W;
+        const cy = f.yRatio * H + Math.sin(t * 0.65 + f.phase) * 9;
+        const rx = f.wRatio * W * 0.5;
+        const ry = f.h * 0.5;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(1, ry / rx);
+        const g = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx);
+        g.addColorStop(0, `rgba(${f.tint}, ${f.alpha})`);
+        g.addColorStop(1, `rgba(${f.tint}, 0)`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, rx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Basalt vents
+      for (const p of ventPlumes) {
+        ctx.fillStyle = p.hot ? `rgba(255,145,55,${(p.life / p.maxLife) * 0.5})` : `rgba(175,130,118,${(p.life / p.maxLife) * 0.25})`;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+      }
+      for (const v of basaltVents) {
+        const vx = W * v.xRatio;
+        const topY = lavaY - v.h;
+        ctx.fillStyle = '#221417';
+        ctx.beginPath();
+        ctx.moveTo(vx - v.w * 0.7, lavaY + 6);
+        ctx.lineTo(vx - v.w * 0.35, topY);
+        ctx.lineTo(vx + v.w * 0.35, topY);
+        ctx.lineTo(vx + v.w * 0.7, lavaY + 6);
+        ctx.closePath();
+        ctx.fill();
+        if (v.warning) {
+          ctx.strokeStyle = '#ff6a33'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(vx, topY - 22, 10, -Math.PI / 2, -Math.PI / 2 + v.warningProgress * Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = '#ffe066'; ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center';
+          ctx.fillText('!', vx, topY - 18);
+        }
+      }
+
+      // Giant central monochord
+      const board = getBoard();
+      ctx.save();
+      ctx.shadowColor = 'rgba(255, 100, 30, 0.35)';
+      ctx.shadowBlur = 46;
+      ctx.fillStyle = '#1b1012';
+      ctx.beginPath();
+      ctx.roundRect(board.x, board.y, board.w, board.h, 18);
+      ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(255, 130, 50, 0.5)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Guide lines
+      ctx.font = '11px system-ui'; ctx.textAlign = 'center';
+      for (const h of COMPLEX_RATIOS) {
+        const hx = board.nutX + h.ratio * board.span;
+        ctx.strokeStyle = 'rgba(255,145,75,0.16)';
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath(); ctx.moveTo(hx, board.y + 22); ctx.lineTo(hx, board.y + board.h - 22); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(255,195,140,0.65)';
+        ctx.fillText(h.label, hx, board.y + 16);
+      }
+
+      // Strings & movable bridges
+      strings.forEach((s, i) => {
+        const sy = getStringY(board, i);
+        const bx = board.nutX + s.bridgeRatio * board.span;
+        const tx = board.nutX + s.targetRatio * board.span;
+        const aligned = Math.abs(s.bridgeRatio - s.targetRatio) <= 0.022;
+
+        // Left & right wave segments
+        for (const seg of [
+          { x1: board.nutX, x2: bx, wave: s.leftWave, col: s.color, w: s.thickness },
+          { x1: bx, x2: board.saddleX, wave: s.rightWave, col: 'rgba(235,160,115,0.68)', w: s.thickness * 0.8 },
+        ]) {
+          ctx.strokeStyle = seg.col; ctx.lineWidth = seg.w;
+          ctx.beginPath();
+          const steps = 28;
+          for (let k = 0; k <= steps; k++) {
+            const u = k / steps;
+            const px = seg.x1 + u * (seg.x2 - seg.x1);
+            const py = sy + Math.sin(u * Math.PI) * Math.sin(seg.wave.phase) * seg.wave.amp;
+            if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+        }
+
+        // Target diamond
+        ctx.strokeStyle = aligned ? '#66ff99' : 'rgba(255,200,110,0.6)';
+        ctx.fillStyle = aligned ? 'rgba(80,230,130,0.35)' : 'rgba(255,160,70,0.14)';
+        ctx.beginPath();
+        ctx.moveTo(tx, sy - 11); ctx.lineTo(tx + 8, sy); ctx.lineTo(tx, sy + 11); ctx.lineTo(tx - 8, sy);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+
+        // Bridge triangle
+        ctx.fillStyle = aligned ? '#66ff99' : '#d98245';
+        ctx.beginPath();
+        ctx.moveTo(bx, sy - 18); ctx.lineTo(bx + 10, sy + 16); ctx.lineTo(bx - 10, sy + 16);
+        ctx.closePath(); ctx.fill();
+      });
+
+      for (const p of sparks) {
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function loop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      const t = now * 0.001;
+      update(dt, t);
+      draw(t);
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
