@@ -127,6 +127,54 @@ function spawnSparks(x, y, count, color) {
   }
 }
 
+// Interactive movable basalt bridge (drag with mouse or hold Q/E)
+const movableBridge = {
+  xRatio: 0.5,
+  yOff: 120,
+  w: 150,
+  h: 22,
+  dragging: false,
+  dragOffsetX: 0,
+};
+
+function getMovableBridgeRect() {
+  const sy = getFloorSurfaceY();
+  const minX = WALL_W + 40;
+  const maxX = W - WALL_W - 40 - movableBridge.w;
+  const x = Math.max(minX, Math.min(maxX, W * movableBridge.xRatio - movableBridge.w / 2));
+  return { x, y: sy - movableBridge.yOff, w: movableBridge.w, h: movableBridge.h };
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  const br = getMovableBridgeRect();
+  if (mx >= br.x && mx <= br.x + br.w && my >= br.y - 10 && my <= br.y + br.h + 10) {
+    movableBridge.dragging = true;
+    movableBridge.dragOffsetX = mx - (br.x + br.w / 2);
+  }
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!movableBridge.dragging) return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  movableBridge.xRatio = Math.max(0.16, Math.min(0.84, (mx - movableBridge.dragOffsetX) / W));
+});
+
+window.addEventListener('pointerup', () => {
+  movableBridge.dragging = false;
+});
+
+// Periodically activating basalt vents with warning indicators
+const basaltVents = [
+  { xRatio: 0.30, w: 32, h: 26, cycle: 4.4, phase: 0.2, warning: false, warningProgress: 0, active: false },
+  { xRatio: 0.52, w: 36, h: 30, cycle: 4.0, phase: 1.9, warning: false, warningProgress: 0, active: false },
+  { xRatio: 0.72, w: 32, h: 26, cycle: 4.6, phase: 3.1, warning: false, warningProgress: 0, active: false },
+];
+const ventPlumes = [];
+
 // Distance-faded puzzle indicators revealed as the player approaches through the fog
 const puzzleIndicators = [
   { xRatio: 0.21, yOff: 146, label: '1:2', title: 'Octave' },
@@ -211,9 +259,61 @@ function triggerAttack() {
 
 function update(dt, nowSec) {
   const sy = getFloorSurfaceY();
-  const platforms = getPlatforms();
+  const lavaY = getLavaY();
+  const platforms = [...getPlatforms(), getMovableBridgeRect()];
   const dBox = getDummyBox();
   const wasOnGround = player.onGround;
+
+  // Move basalt bridge smoothly with Q / E keys
+  if (keys['KeyQ']) movableBridge.xRatio = Math.max(0.16, movableBridge.xRatio - 0.32 * dt);
+  if (keys['KeyE']) movableBridge.xRatio = Math.min(0.84, movableBridge.xRatio + 0.32 * dt);
+
+  // Update activating basalt vents
+  for (const v of basaltVents) {
+    const vx = W * v.xRatio;
+    const cyclePos = ((nowSec + v.phase) % v.cycle) / v.cycle;
+    v.warning = cyclePos >= 0.44 && cyclePos < 0.66;
+    v.warningProgress = v.warning ? (cyclePos - 0.44) / 0.22 : 0;
+    v.active = cyclePos >= 0.66 && cyclePos < 0.92;
+
+    if (v.warning && Math.random() < 0.2) {
+      ventPlumes.push({
+        x: vx + (Math.random() - 0.5) * v.w * 0.4,
+        y: lavaY - v.h,
+        vx: (Math.random() - 0.5) * 18,
+        vy: -55 - Math.random() * 45,
+        r: 2 + Math.random() * 3,
+        life: 0.3 + Math.random() * 0.2,
+        maxLife: 0.5,
+        hot: true,
+      });
+    }
+    if (v.active && Math.random() < 0.55) {
+      ventPlumes.push({
+        x: vx + (Math.random() - 0.5) * v.w * 0.5,
+        y: lavaY - v.h,
+        vx: (Math.random() - 0.5) * 26,
+        vy: -165 - Math.random() * 130,
+        r: 5 + Math.random() * 8,
+        life: 0.65 + Math.random() * 0.45,
+        maxLife: 1.1,
+        hot: Math.random() < 0.4,
+      });
+    }
+
+    const px = player.x + player.w / 2;
+    if (v.active && Math.abs(px - vx) < v.w * 0.9 && player.y + player.h > lavaY - 240 && player.y < lavaY) {
+      player.vy = Math.max(-420, player.vy - 1750 * dt);
+    }
+  }
+  for (let i = ventPlumes.length - 1; i >= 0; i--) {
+    const pl = ventPlumes[i];
+    pl.x += pl.vx * dt;
+    pl.y += pl.vy * dt;
+    pl.r += 14 * dt;
+    pl.life -= dt;
+    if (pl.life <= 0) ventPlumes.splice(i, 1);
+  }
 
   if (player.coyoteTimer > 0) player.coyoteTimer -= dt;
   if (player.jumpBuffer > 0) player.jumpBuffer -= dt;
@@ -446,6 +546,89 @@ function drawScenery(t) {
   ctx.fillRect(WALL_W - 8, sy, W - (WALL_W - 8) * 2, 4);
 }
 
+function drawMovableBridgeAndVents(t) {
+  const lavaY = getLavaY();
+
+  // Rising vent plumes
+  for (const pl of ventPlumes) {
+    const alpha = Math.max(0, pl.life / pl.maxLife);
+    ctx.fillStyle = pl.hot
+      ? `rgba(255, 145, 55, ${alpha * 0.52})`
+      : `rgba(175, 130, 118, ${alpha * 0.25})`;
+    ctx.beginPath();
+    ctx.arc(pl.x, pl.y, pl.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Basalt vents with warning indicator
+  for (const v of basaltVents) {
+    const vx = W * v.xRatio;
+    const topY = lavaY - v.h;
+    if (v.active) {
+      const updraft = ctx.createLinearGradient(0, topY, 0, topY - 210);
+      updraft.addColorStop(0, 'rgba(255, 130, 45, 0.22)');
+      updraft.addColorStop(1, 'rgba(255, 130, 45, 0)');
+      ctx.fillStyle = updraft;
+      ctx.fillRect(vx - v.w * 0.45, topY - 210, v.w * 0.9, 210);
+    }
+
+    ctx.fillStyle = '#221417';
+    ctx.beginPath();
+    ctx.moveTo(vx - v.w * 0.7, lavaY + 6);
+    ctx.lineTo(vx - v.w * 0.35, topY);
+    ctx.lineTo(vx + v.w * 0.35, topY);
+    ctx.lineTo(vx + v.w * 0.7, lavaY + 6);
+    ctx.closePath();
+    ctx.fill();
+
+    const blink = 0.55 + Math.sin(t * 22 + v.phase) * 0.45;
+    ctx.fillStyle = v.warning
+      ? `rgba(255, 70, 35, ${blink})`
+      : `rgba(255, 125, 35, ${v.active ? 0.95 : 0.32})`;
+    ctx.beginPath();
+    ctx.ellipse(vx, topY + 2, v.w * 0.34, 4.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (v.warning) {
+      const wy = topY - 24;
+      ctx.save();
+      ctx.strokeStyle = '#ff6a33';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(vx, wy, 11, -Math.PI / 2, -Math.PI / 2 + v.warningProgress * Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = blink > 0.45 ? '#ffe066' : '#ff6a33';
+      ctx.font = 'bold 12px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('!', vx, wy + 0.5);
+      ctx.restore();
+    }
+  }
+
+  // Interactive movable basalt bridge
+  const br = getMovableBridgeRect();
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 165, 80, 0.25)';
+  ctx.setLineDash([5, 7]);
+  ctx.beginPath();
+  ctx.moveTo(WALL_W + 40, br.y + br.h / 2);
+  ctx.lineTo(W - WALL_W - 40, br.y + br.h / 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = '#2d1c20';
+  ctx.fillRect(br.x, br.y, br.w, br.h);
+  ctx.fillStyle = movableBridge.dragging ? '#ffe088' : '#ff9a44';
+  ctx.fillRect(br.x, br.y, br.w, 4);
+  ctx.fillRect(br.x, br.y + br.h - 3, br.w, 3);
+  ctx.fillStyle = '#ffd9b0';
+  ctx.font = 'bold 10px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('⇄ BRIDGE (Drag / Q·E)', br.x + br.w / 2, br.y + 14);
+  ctx.restore();
+}
+
 function drawPlatforms() {
   for (const p of getPlatforms()) {
     ctx.fillStyle = '#26181c';
@@ -616,6 +799,7 @@ function loop(now) {
   update(dt, t);
   drawScenery(t);
   drawFog(t, 'back');
+  drawMovableBridgeAndVents(t);
   drawPlatforms();
   drawPuzzleIndicators(t);
   drawDummy();
