@@ -104,6 +104,65 @@
       pointer-events: none;
       white-space: nowrap;
     }
+    .puzzle-panel {
+      position: fixed;
+      bottom: 54px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: calc(100vw - 32px);
+      background: rgba(18, 10, 12, 0.84);
+      border: 1px solid rgba(255, 125, 55, 0.42);
+      border-radius: 12px;
+      padding: 10px 16px;
+      backdrop-filter: blur(6px);
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+    }
+    .puzzle-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 210px;
+    }
+    .puzzle-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #ffab66;
+    }
+    .puzzle-prompt {
+      font-size: 13px;
+      color: #f6e7dc;
+    }
+    .puzzle-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .feedback {
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 8px;
+      display: none;
+    }
+    .feedback.correct {
+      display: inline-block;
+      color: #d7ffe4;
+      background: rgba(38, 166, 91, 0.28);
+      border: 1px solid rgba(82, 224, 140, 0.65);
+    }
+    .feedback.incorrect {
+      display: inline-block;
+      color: #ffd8d1;
+      background: rgba(214, 69, 48, 0.28);
+      border: 1px solid rgba(255, 118, 92, 0.65);
+    }
   </style>
 </head>
 <body>
@@ -123,8 +182,20 @@
     </div>
   </div>
 
+  <div class="puzzle-panel" id="puzzlePanel">
+    <div class="puzzle-info">
+      <div class="puzzle-title" id="puzzleTitle">Puzzle 1 of 2 &bull; Ratio 1:2</div>
+      <div class="puzzle-prompt" id="puzzlePrompt">Move the <strong>A2</strong> bridge to <strong>1/2</strong> (50%) of the string length.</div>
+    </div>
+    <div class="puzzle-actions">
+      <button id="checkPuzzleBtn" type="button">Check Answer</button>
+      <button id="nextPuzzleBtn" type="button">Next Puzzle &rarr;</button>
+    </div>
+    <div id="puzzleFeedback" class="feedback" role="status" aria-live="polite"></div>
+  </div>
+
   <div class="legend">
-    Harmonic nodes: <strong>1/2</strong> Octave &bull; <strong>2/3</strong> Fifth &bull; <strong>3/4</strong> Fourth &bull; <strong>4/5</strong> Maj 3rd &bull; <strong>5/6</strong> Min 3rd &bull; <strong>8/9</strong> Whole Tone
+    Harmonic nodes: <strong>1/3</strong> Twelfth &bull; <strong>1/2</strong> Octave &bull; <strong>2/3</strong> Fifth &bull; <strong>3/4</strong> Fourth &bull; <strong>4/5</strong> Maj 3rd &bull; <strong>5/6</strong> Min 3rd &bull; <strong>8/9</strong> Whole Tone
   </div>
 
   <script>
@@ -134,10 +205,45 @@
     const pluckAllBtn = document.getElementById('pluckAllBtn');
     const snapBtn = document.getElementById('snapBtn');
     const resetBtn = document.getElementById('resetBtn');
+    const puzzleTitle = document.getElementById('puzzleTitle');
+    const puzzlePrompt = document.getElementById('puzzlePrompt');
+    const checkPuzzleBtn = document.getElementById('checkPuzzleBtn');
+    const nextPuzzleBtn = document.getElementById('nextPuzzleBtn');
+    const puzzleFeedback = document.getElementById('puzzleFeedback');
 
     let W = 0;
     let H = 0;
     let snapEnabled = true;
+
+    // Basic string ratio puzzles (1:2 and 1:3)
+    const PUZZLES = [
+      {
+        title: 'Puzzle 1 of 2 • Ratio 1:2',
+        prompt: 'Move the <strong>A2</strong> bridge to <strong>1/2</strong> (50%) of the string length.',
+        targetStringIndex: 0,
+        targetRatio: 1 / 2,
+        tolerance: 0.025,
+        label: '1:2 (Octave)',
+      },
+      {
+        title: 'Puzzle 2 of 2 • Ratio 1:3',
+        prompt: 'Move the <strong>A2</strong> bridge to <strong>1/3</strong> (33%) of the string length.',
+        targetStringIndex: 0,
+        targetRatio: 1 / 3,
+        tolerance: 0.025,
+        label: '1:3 (Twelfth)',
+      },
+    ];
+    let currentPuzzleIdx = 0;
+
+    function renderPuzzle() {
+      const p = PUZZLES[currentPuzzleIdx];
+      puzzleTitle.textContent = p.title;
+      puzzlePrompt.innerHTML = p.prompt;
+      puzzleFeedback.className = 'feedback';
+      puzzleFeedback.textContent = '';
+    }
+    renderPuzzle();
 
     function resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -152,6 +258,7 @@
 
     // Harmonic ratio markers along the string (left nut = 0, right saddle = 1)
     const HARMONICS = [
+      { ratio: 1 / 3, label: '1/3', name: '1:3' },
       { ratio: 1 / 2, label: '1/2', name: 'Octave' },
       { ratio: 3 / 5, label: '3/5', name: 'Maj 6th' },
       { ratio: 2 / 3, label: '2/3', name: 'Fifth' },
@@ -446,6 +553,35 @@
       strings.forEach((s) => {
         s.bridgeRatio = s.defaultRatio;
       });
+      puzzleFeedback.className = 'feedback';
+      puzzleFeedback.textContent = '';
+    });
+
+    function checkPuzzleAnswer() {
+      const p = PUZZLES[currentPuzzleIdx];
+      const s = strings[p.targetStringIndex];
+      const diff = s.bridgeRatio - p.targetRatio;
+
+      if (Math.abs(diff) <= p.tolerance) {
+        puzzleFeedback.className = 'feedback correct';
+        puzzleFeedback.textContent = `Correct! ${p.label} matched (${Math.round(s.bridgeRatio * 100)}%).`;
+        pluckString(p.targetStringIndex, 'left', null, 1.0);
+        const board = getBoard();
+        const bx = board.nutX + s.bridgeRatio * board.span;
+        const sy = getStringY(board, p.targetStringIndex);
+        spawnSparks(bx, sy, 22, '#66ff99');
+      } else {
+        const direction = diff > 0 ? 'left (shorter)' : 'right (longer)';
+        puzzleFeedback.className = 'feedback incorrect';
+        puzzleFeedback.textContent = `Incorrect — currently ${Math.round(s.bridgeRatio * 100)}%. Slide the A2 bridge ${direction}.`;
+        playPluck(92, 0.14);
+      }
+    }
+
+    checkPuzzleBtn.addEventListener('click', checkPuzzleAnswer);
+    nextPuzzleBtn.addEventListener('click', () => {
+      currentPuzzleIdx = (currentPuzzleIdx + 1) % PUZZLES.length;
+      renderPuzzle();
     });
 
     function getNearestHarmonic(ratio) {
