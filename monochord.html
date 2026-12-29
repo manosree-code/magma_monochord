@@ -243,6 +243,47 @@
       padding: 2px 4px;
       font-size: 10.5px;
     }
+    .assembly-bar {
+      position: fixed;
+      top: 78px;
+      left: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: rgba(18, 10, 12, 0.84);
+      border: 1px solid rgba(255, 125, 55, 0.38);
+      border-radius: 12px;
+      padding: 10px 12px;
+      backdrop-filter: blur(6px);
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+      z-index: 5;
+      max-width: 260px;
+    }
+    .assembly-header {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #ffab66;
+    }
+    .assembly-btns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .assembly-btns button {
+      font-size: 11.5px;
+      padding: 4px 8px;
+    }
+    .assembly-status {
+      font-size: 11.5px;
+      color: #e6c2ab;
+      line-height: 1.4;
+    }
+    .assembly-status.all-aligned {
+      color: #82f0aa;
+      font-weight: 700;
+    }
   </style>
 </head>
 <body>
@@ -261,6 +302,12 @@
       <a class="btn" href="index.html">Training Room</a>
       <a class="btn" href="magma_chamber.html">Magma Chamber &rarr;</a>
     </div>
+  </div>
+
+  <div class="assembly-bar" id="assemblyBar">
+    <div class="assembly-header">Monochord Assemblies</div>
+    <div class="assembly-btns" id="assemblyBtns"></div>
+    <div class="assembly-status" id="assemblyStatus">Aligned: 0 / 3 strings</div>
   </div>
 
   <div class="bridge-panel" id="bridgePanel">
@@ -304,6 +351,8 @@
     const bridgePanel = document.getElementById('bridgePanel');
     const bridgeList = document.getElementById('bridgeList');
     const toggleBridgePanelBtn = document.getElementById('toggleBridgePanelBtn');
+    const assemblyBtns = document.getElementById('assemblyBtns');
+    const assemblyStatus = document.getElementById('assemblyStatus');
 
     let W = 0;
     let H = 0;
@@ -400,42 +449,105 @@
       return { x, y, w: boardW, h: boardH, nutX, saddleX, span };
     }
 
-    // String definitions
-    const strings = [
+    // Multiple monochord assemblies with distinct tunings and alignment targets
+    const ASSEMBLIES = [
       {
-        label: 'A2',
-        baseFreq: 110.0,
-        bridgeRatio: 2 / 3,
-        defaultRatio: 2 / 3,
-        thickness: 4.5,
-        color: '#ffb066',
-        glow: '#ff6a1a',
-        leftWave: { amp: 0, phase: 0, freq: 110 / (2 / 3) },
-        rightWave: { amp: 0, phase: 0, freq: 110 / (1 / 3) },
+        name: 'Basalt Forge',
+        description: 'Targets: A2→1/2, D3→2/3, A3→3/4',
+        strings: [
+          { label: 'A2', baseFreq: 110.0, startRatio: 2 / 3, targetRatio: 1 / 2, targetLabel: '1/2', thickness: 4.5, color: '#ffb066', glow: '#ff6a1a' },
+          { label: 'D3', baseFreq: 146.83, startRatio: 3 / 4, targetRatio: 2 / 3, targetLabel: '2/3', thickness: 3.5, color: '#ffd080', glow: '#ff8c2a' },
+          { label: 'A3', baseFreq: 220.0, startRatio: 1 / 2, targetRatio: 3 / 4, targetLabel: '3/4', thickness: 2.5, color: '#ffe8b0', glow: '#ffaa44' },
+        ],
       },
       {
-        label: 'D3',
-        baseFreq: 146.83,
-        bridgeRatio: 3 / 4,
-        defaultRatio: 3 / 4,
-        thickness: 3.5,
-        color: '#ffd080',
-        glow: '#ff8c2a',
-        leftWave: { amp: 0, phase: 0, freq: 146.83 / (3 / 4) },
-        rightWave: { amp: 0, phase: 0, freq: 146.83 / (1 / 4) },
+        name: 'Obsidian Spire',
+        description: 'Targets: G2→2/3, D3→2/3, A3→1/2',
+        strings: [
+          { label: 'G2', baseFreq: 98.0, startRatio: 0.45, targetRatio: 2 / 3, targetLabel: '2/3', thickness: 4.6, color: '#ffa87a', glow: '#ff5228' },
+          { label: 'D3', baseFreq: 146.83, startRatio: 0.82, targetRatio: 2 / 3, targetLabel: '2/3', thickness: 3.5, color: '#ffca88', glow: '#ff7a33' },
+          { label: 'A3', baseFreq: 220.0, startRatio: 0.34, targetRatio: 1 / 2, targetLabel: '1/2', thickness: 2.5, color: '#fff0c2', glow: '#ff9944' },
+        ],
       },
       {
-        label: 'A3',
-        baseFreq: 220.0,
-        bridgeRatio: 1 / 2,
-        defaultRatio: 1 / 2,
-        thickness: 2.5,
-        color: '#ffe8b0',
-        glow: '#ffaa44',
-        leftWave: { amp: 0, phase: 0, freq: 220 / (1 / 2) },
-        rightWave: { amp: 0, phase: 0, freq: 220 / (1 / 2) },
+        name: 'Magma Core',
+        description: 'Targets: E2→1/4, B2→1/3, E3→1/2',
+        strings: [
+          { label: 'E2', baseFreq: 82.41, startRatio: 0.58, targetRatio: 1 / 4, targetLabel: '1/4', thickness: 4.8, color: '#ff9466', glow: '#ff3b14' },
+          { label: 'B2', baseFreq: 123.47, startRatio: 0.72, targetRatio: 1 / 3, targetLabel: '1/3', thickness: 3.6, color: '#ffbd70', glow: '#ff7024' },
+          { label: 'E3', baseFreq: 164.81, startRatio: 0.84, targetRatio: 1 / 2, targetLabel: '1/2', thickness: 2.6, color: '#ffdf9e', glow: '#ff9a3a' },
+        ],
       },
     ];
+    let currentAssemblyIdx = 0;
+    let assemblyJustCompleted = false;
+
+    // String definitions (populated by loadAssembly)
+    const strings = ASSEMBLIES[0].strings.map((cfg) => ({
+      ...cfg,
+      bridgeRatio: cfg.startRatio,
+      defaultRatio: cfg.startRatio,
+      leftWave: { amp: 0, phase: 0, freq: cfg.baseFreq / cfg.startRatio },
+      rightWave: { amp: 0, phase: 0, freq: cfg.baseFreq / (1 - cfg.startRatio) },
+    }));
+
+    function updateAssemblyStatus(celebrate = false) {
+      let aligned = 0;
+      for (const s of strings) {
+        if (Math.abs(s.bridgeRatio - s.targetRatio) <= 0.025) aligned += 1;
+      }
+      const asm = ASSEMBLIES[currentAssemblyIdx];
+      if (aligned === strings.length) {
+        assemblyStatus.className = 'assembly-status all-aligned';
+        assemblyStatus.textContent = `Aligned: ${aligned} / ${strings.length} — Resonance Achieved!`;
+        if (celebrate && !assemblyJustCompleted) {
+          assemblyJustCompleted = true;
+          const board = getBoard();
+          strings.forEach((s, idx) => {
+            setTimeout(() => pluckString(idx, 'left', null, 0.9), idx * 110);
+            const bx = board.nutX + s.bridgeRatio * board.span;
+            const sy = getStringY(board, idx);
+            spawnSparks(bx, sy, 16, '#66ff99');
+          });
+        }
+      } else {
+        assemblyJustCompleted = false;
+        assemblyStatus.className = 'assembly-status';
+        assemblyStatus.textContent = `Aligned: ${aligned} / ${strings.length} • ${asm.description}`;
+      }
+    }
+
+    function loadAssembly(idx) {
+      currentAssemblyIdx = idx;
+      assemblyJustCompleted = false;
+      const asm = ASSEMBLIES[idx];
+      asm.strings.forEach((cfg, i) => {
+        Object.assign(strings[i], {
+          ...cfg,
+          bridgeRatio: cfg.startRatio,
+          defaultRatio: cfg.startRatio,
+          leftWave: { amp: 0, phase: 0, freq: cfg.baseFreq / cfg.startRatio },
+          rightWave: { amp: 0, phase: 0, freq: cfg.baseFreq / (1 - cfg.startRatio) },
+        });
+      });
+      Array.from(assemblyBtns.children).forEach((btn, i) => {
+        btn.classList.toggle('active', i === idx);
+      });
+      buildBridgeControls();
+      updateAssemblyStatus(false);
+      // Sync puzzle prompt names to active assembly if desired
+      puzzleFeedback.className = 'feedback';
+      puzzleFeedback.textContent = '';
+    }
+
+    ASSEMBLIES.forEach((asm, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = asm.name;
+      if (idx === 0) btn.classList.add('active');
+      btn.addEventListener('click', () => loadAssembly(idx));
+      assemblyBtns.appendChild(btn);
+    });
 
     function getStringY(board, index) {
       const top = board.y + 72;
@@ -576,11 +688,13 @@
       s.leftWave.freq = s.baseFreq / clamped;
       s.rightWave.freq = s.baseFreq / (1 - clamped);
       syncBridgeControls(index);
+      updateAssemblyStatus(true);
     }
 
     const bridgeUI = [];
     function buildBridgeControls() {
       bridgeList.innerHTML = '';
+      bridgeUI.length = 0;
       strings.forEach((s, idx) => {
         const row = document.createElement('div');
         row.className = 'bridge-row';
@@ -679,6 +793,7 @@
     });
 
     buildBridgeControls();
+    updateAssemblyStatus(false);
 
     function getPointerPos(e) {
       const rect = canvas.getBoundingClientRect();
@@ -1042,6 +1157,23 @@
           '#ff7733',
           hoverString === i
         );
+
+        // Alignment target diamond marker on this string
+        const targetX = board.nutX + s.targetRatio * board.span;
+        const isAligned = Math.abs(s.bridgeRatio - s.targetRatio) <= 0.025;
+        ctx.save();
+        ctx.strokeStyle = isAligned ? '#66ff99' : 'rgba(255, 200, 110, 0.55)';
+        ctx.fillStyle = isAligned ? 'rgba(80, 230, 130, 0.35)' : 'rgba(255, 160, 70, 0.14)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(targetX, sy - 11);
+        ctx.lineTo(targetX + 8, sy);
+        ctx.lineTo(targetX, sy + 11);
+        ctx.lineTo(targetX - 8, sy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
 
         // Movable bridge
         const isActive = activeBridge === i || hoverBridge === i;
