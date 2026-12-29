@@ -62,7 +62,7 @@
   <canvas id="game"></canvas>
   <div class="hud">
     <h1>Volcanic Training Room</h1>
-    <div><kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd> Move &nbsp;|&nbsp; <kbd>W</kbd> <kbd>Space</kbd> <kbd>↑</kbd> Jump</div>
+    <div><kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd> Move &nbsp;|&nbsp; <kbd>W</kbd> <kbd>Space</kbd> <kbd>↑</kbd> Jump &nbsp;|&nbsp; <kbd>S</kbd> <kbd>↓</kbd> Drop</div>
     <div><kbd>J</kbd> or <kbd>Click</kbd> Strike Training Dummy</div>
   </div>
 
@@ -82,27 +82,99 @@
 
     // Input state
     const keys = {};
+    const PREVENT_SCROLL_KEYS = new Set([
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowLeft',
+      'ArrowRight',
+      'Space',
+    ]);
+
     window.addEventListener('keydown', (e) => {
+      if (PREVENT_SCROLL_KEYS.has(e.code)) e.preventDefault();
+      const wasDown = !!keys[e.code];
       keys[e.code] = true;
-      if (e.code === 'KeyJ') triggerAttack();
+
+      if (!wasDown && (e.code === 'KeyW' || e.code === 'ArrowUp' || e.code === 'Space')) {
+        player.jumpBuffer = JUMP_BUFFER_TIME;
+      }
+      if (!wasDown && e.code === 'KeyJ') {
+        triggerAttack();
+      }
     });
+
     window.addEventListener('keyup', (e) => {
       keys[e.code] = false;
+      // Variable jump height when releasing jump early
+      if (
+        (e.code === 'KeyW' || e.code === 'ArrowUp' || e.code === 'Space') &&
+        player.vy < -180
+      ) {
+        player.vy *= 0.55;
+      }
     });
+
+    window.addEventListener('blur', () => {
+      for (const code of Object.keys(keys)) keys[code] = false;
+    });
+
     canvas.addEventListener('mousedown', () => triggerAttack());
+
+    // Movement & physics constants
+    const MAX_MOVE_SPEED = 310;
+    const GROUND_ACCEL = 2200;
+    const GROUND_DECEL = 2600;
+    const AIR_ACCEL = 1400;
+    const AIR_DECEL = 520;
+    const GRAVITY = 1450;
+    const JUMP_VELOCITY = -580;
+    const COYOTE_TIME = 0.10;
+    const JUMP_BUFFER_TIME = 0.12;
+    const WALL_THICKNESS = 56;
+    const FLOOR_SLAB_OFFSET = 12;
 
     // World layout helpers (relative to viewport)
     function getFloorY() {
       return Math.floor(H * 0.78);
     }
 
+    function getGroundSurfaceY() {
+      return getFloorY() - FLOOR_SLAB_OFFSET;
+    }
+
     function getPlatforms() {
-      const floorY = getFloorY();
+      const surfaceY = getGroundSurfaceY();
       return [
-        { x: W * 0.14, y: floorY - 110, w: 170, h: 20 },
-        { x: W * 0.42, y: floorY - 185, w: 200, h: 20 },
-        { x: W * 0.70, y: floorY - 120, w: 170, h: 20 },
+        { x: W * 0.14, y: surfaceY - 102, w: 170, h: 20 },
+        { x: W * 0.42, y: surfaceY - 178, w: 200, h: 20 },
+        { x: W * 0.70, y: surfaceY - 112, w: 170, h: 20 },
       ];
+    }
+
+    function getDummyBounds() {
+      const surfaceY = getGroundSurfaceY();
+      const dx = W * dummy.xRatio;
+      return {
+        x: dx - 2,
+        y: surfaceY - 76,
+        w: 28,
+        h: 76,
+      };
+    }
+
+    function rectsOverlap(a, b) {
+      return (
+        a.x < b.x + b.w &&
+        a.x + a.w > b.x &&
+        a.y < b.y + b.h &&
+        a.y + a.h > b.y
+      );
+    }
+
+    function moveTowards(current, target, maxDelta) {
+      if (current < target) return Math.min(current + maxDelta, target);
+      if (current > target) return Math.max(current - maxDelta, target);
+      return target;
     }
 
     // Player
@@ -115,6 +187,9 @@
       h: 44,
       facing: 1,
       onGround: false,
+      coyoteTimer: 0,
+      jumpBuffer: 0,
+      dropThroughTimer: 0,
       attackTimer: 0,
       attackCooldown: 0,
       walkCycle: 0,
@@ -134,20 +209,19 @@
       player.attackCooldown = 0.32;
 
       const reach = 56;
-      const hitX = player.facing === 1 ? player.x + player.w : player.x - reach;
-      const dummyX = W * dummy.xRatio;
-      const floorY = getFloorY();
+      const hitbox = {
+        x: player.facing === 1 ? player.x + player.w : player.x - reach,
+        y: player.y,
+        w: reach,
+        h: player.h,
+      };
+      const dummyBox = getDummyBounds();
 
-      if (
-        hitX < dummyX + 32 &&
-        hitX + reach > dummyX - 10 &&
-        player.y + player.h > floorY - 76 &&
-        player.y < floorY
-      ) {
+      if (rectsOverlap(hitbox, { x: dummyBox.x - 10, y: dummyBox.y, w: dummyBox.w + 20, h: dummyBox.h })) {
         dummy.hitTimer = 0.25;
         dummy.wobble = player.facing * 0.35;
         dummy.hits += 1;
-        spawnSparks(dummyX + 12, floorY - 42, 14, '#ffaa44');
+        spawnSparks(dummyBox.x + dummyBox.w / 2, dummyBox.y + 34, 14, '#ffaa44');
       }
     }
 
@@ -191,61 +265,106 @@
     let lastTime = performance.now();
 
     function update(dt) {
-      const floorY = getFloorY();
+      const surfaceY = getGroundSurfaceY();
       const platforms = getPlatforms();
+      const dummyBox = getDummyBounds();
+      const wasOnGround = player.onGround;
 
-      // Horizontal movement
-      const moveSpeed = 290;
+      // Update jump/drop timers
+      if (player.coyoteTimer > 0) player.coyoteTimer -= dt;
+      if (player.jumpBuffer > 0) player.jumpBuffer -= dt;
+      if (player.dropThroughTimer > 0) player.dropThroughTimer -= dt;
+
+      // Horizontal input (WASD + Arrow keys)
       let move = 0;
       if (keys['KeyA'] || keys['ArrowLeft']) move -= 1;
       if (keys['KeyD'] || keys['ArrowRight']) move += 1;
 
+      const targetVx = move * MAX_MOVE_SPEED;
+      const accel = player.onGround ? GROUND_ACCEL : AIR_ACCEL;
+      const decel = player.onGround ? GROUND_DECEL : AIR_DECEL;
+      player.vx = moveTowards(player.vx, targetVx, (move !== 0 ? accel : decel) * dt);
+
       if (move !== 0) {
-        player.vx = move * moveSpeed;
         player.facing = move;
-        if (player.onGround) player.walkCycle += dt * 10;
-      } else {
-        player.vx *= Math.pow(0.001, dt);
-        if (Math.abs(player.vx) < 4) player.vx = 0;
+      }
+      if (player.onGround && Math.abs(player.vx) > 20) {
+        player.walkCycle += dt * (4 + Math.abs(player.vx) * 0.025);
       }
 
-      // Jump
-      if ((keys['KeyW'] || keys['ArrowUp'] || keys['Space']) && player.onGround) {
-        player.vy = -560;
+      // Drop through one-way platforms with S / ArrowDown
+      if ((keys['KeyS'] || keys['ArrowDown']) && player.onGround && player.y + player.h < surfaceY - 2) {
+        player.dropThroughTimer = 0.18;
         player.onGround = false;
-        spawnSparks(player.x + player.w / 2, floorY, 7, '#ff7733');
+        player.y += 4;
+        player.vy = Math.max(player.vy, 90);
+      }
+
+      // Execute buffered jump with coyote time
+      if (player.jumpBuffer > 0 && player.coyoteTimer > 0) {
+        player.vy = JUMP_VELOCITY;
+        player.onGround = false;
+        player.coyoteTimer = 0;
+        player.jumpBuffer = 0;
+        spawnSparks(player.x + player.w / 2, player.y + player.h, 7, '#ff7733');
       }
 
       // Gravity
-      player.vy += 1400 * dt;
+      player.vy = Math.min(player.vy + GRAVITY * dt, 980);
 
-      // Integrate X
+      // --- Horizontal movement & collision ---
+      const prevRight = player.x + player.w;
+      const prevLeft = player.x;
       player.x += player.vx * dt;
-      const leftWall = 56;
-      const rightWall = W - 56 - player.w;
+
+      // Left / right basalt walls
+      const leftWall = WALL_THICKNESS;
+      const rightWall = W - WALL_THICKNESS - player.w;
       if (player.x < leftWall) {
         player.x = leftWall;
         player.vx = 0;
-      }
-      if (player.x > rightWall) {
+      } else if (player.x > rightWall) {
         player.x = rightWall;
         player.vx = 0;
       }
 
-      // Integrate Y
+      // Horizontal AABB collision with training dummy
+      if (rectsOverlap(player, dummyBox)) {
+        if (player.vx > 0 && prevRight <= dummyBox.x + 8) {
+          player.x = dummyBox.x - player.w;
+          player.vx = 0;
+          dummy.wobble = Math.max(dummy.wobble, 0.06);
+        } else if (player.vx < 0 && prevLeft >= dummyBox.x + dummyBox.w - 8) {
+          player.x = dummyBox.x + dummyBox.w;
+          player.vx = 0;
+          dummy.wobble = Math.min(dummy.wobble, -0.06);
+        }
+      }
+
+      // --- Vertical movement & collision ---
       const prevBottom = player.y + player.h;
+      const prevTop = player.y;
       player.y += player.vy * dt;
       player.onGround = false;
 
-      // Platform collisions (one-way from above)
-      if (player.vy >= 0) {
+      // Ceiling collision
+      if (player.y < 0) {
+        player.y = 0;
+        if (player.vy < 0) player.vy = 0;
+      }
+
+      // One-way platform collisions (when falling)
+      if (player.vy >= 0 && player.dropThroughTimer <= 0) {
         for (const p of platforms) {
           if (
             player.x + player.w > p.x &&
             player.x < p.x + p.w &&
-            prevBottom <= p.y + 6 &&
+            prevBottom <= p.y + 8 &&
             player.y + player.h >= p.y
           ) {
+            if (!wasOnGround && player.vy > 220) {
+              spawnSparks(player.x + player.w / 2, p.y, 5, '#cc8866');
+            }
             player.y = p.y - player.h;
             player.vy = 0;
             player.onGround = true;
@@ -254,14 +373,29 @@
         }
       }
 
-      // Floor collision
-      if (player.y + player.h >= floorY) {
-        if (!player.onGround && player.vy > 220) {
-          spawnSparks(player.x + player.w / 2, floorY, 6, '#cc8866');
-        }
-        player.y = floorY - player.h;
+      // Standing on top of the training dummy
+      if (!player.onGround && player.vy >= 0 && rectsOverlap(player, dummyBox) && prevBottom <= dummyBox.y + 10) {
+        player.y = dummyBox.y - player.h;
         player.vy = 0;
         player.onGround = true;
+      } else if (player.vy < 0 && rectsOverlap(player, dummyBox) && prevTop >= dummyBox.y + dummyBox.h - 10) {
+        player.y = dummyBox.y + dummyBox.h;
+        player.vy = 0;
+      }
+
+      // Solid basalt floor slab collision
+      if (player.y + player.h >= surfaceY) {
+        if (!wasOnGround && player.vy > 220) {
+          spawnSparks(player.x + player.w / 2, surfaceY, 6, '#cc8866');
+        }
+        player.y = surfaceY - player.h;
+        player.vy = 0;
+        player.onGround = true;
+      }
+
+      // Refresh coyote time while grounded
+      if (player.onGround) {
+        player.coyoteTimer = COYOTE_TIME;
       }
 
       // Timers
