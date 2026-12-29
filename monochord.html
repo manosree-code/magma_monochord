@@ -335,6 +335,30 @@
       color: #82f0aa;
       font-weight: 700;
     }
+    .timer-badge {
+      font-size: 12.5px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: rgba(255, 140, 55, 0.16);
+      border: 1px solid rgba(255, 140, 55, 0.5);
+      color: #ffe2b8;
+      display: none;
+    }
+    .timer-badge.show {
+      display: inline-block;
+    }
+    .timer-badge.warn {
+      background: rgba(235, 155, 35, 0.28);
+      border-color: rgba(255, 195, 70, 0.8);
+      color: #fff0b8;
+    }
+    .timer-badge.danger {
+      background: rgba(220, 50, 40, 0.35);
+      border-color: rgba(255, 105, 90, 0.9);
+      color: #ffd6cf;
+    }
   </style>
 </head>
 <body>
@@ -378,6 +402,8 @@
       <div class="progress-row" id="progressRow"></div>
     </div>
     <div class="puzzle-actions">
+      <button id="timedModeBtn" type="button">Timed Mode: OFF</button>
+      <span id="timerBadge" class="timer-badge">00:45</span>
       <button id="prevPuzzleBtn" type="button">&larr; Prev</button>
       <button id="checkPuzzleBtn" type="button">Check Answer</button>
       <button id="nextPuzzleBtn" type="button">Next Puzzle &rarr;</button>
@@ -398,6 +424,8 @@
     const resetBtn = document.getElementById('resetBtn');
     const puzzleTitle = document.getElementById('puzzleTitle');
     const puzzlePrompt = document.getElementById('puzzlePrompt');
+    const timedModeBtn = document.getElementById('timedModeBtn');
+    const timerBadge = document.getElementById('timerBadge');
     const prevPuzzleBtn = document.getElementById('prevPuzzleBtn');
     const checkPuzzleBtn = document.getElementById('checkPuzzleBtn');
     const nextPuzzleBtn = document.getElementById('nextPuzzleBtn');
@@ -491,18 +519,110 @@
     ];
     let currentPuzzleIdx = 0;
 
+    // Timed multi-string ratio challenges
+    const TIMED_PUZZLES = [
+      {
+        title: 'Timed 1 of 3 • Dual Ratio',
+        prompt: 'Set <strong>A2 → 1/2</strong> (50%) and <strong>D3 → 2/3</strong> (67%) before time runs out.',
+        duration: 45,
+        tolerance: 0.028,
+        targets: [
+          { stringIndex: 0, ratio: 1 / 2, label: '1/2' },
+          { stringIndex: 1, ratio: 2 / 3, label: '2/3' },
+        ],
+      },
+      {
+        title: 'Timed 2 of 3 • Harmonic Triad',
+        prompt: 'Set <strong>A2 → 1/2</strong>, <strong>D3 → 2/3</strong>, and <strong>A3 → 3/4</strong> simultaneously.',
+        duration: 50,
+        tolerance: 0.028,
+        targets: [
+          { stringIndex: 0, ratio: 1 / 2, label: '1/2' },
+          { stringIndex: 1, ratio: 2 / 3, label: '2/3' },
+          { stringIndex: 2, ratio: 3 / 4, label: '3/4' },
+        ],
+      },
+      {
+        title: 'Timed 3 of 3 • Deep Resonance',
+        prompt: 'Set <strong>A2 → 1/3</strong>, <strong>D3 → 3/4</strong>, and <strong>A3 → 1/4</strong> before time expires.',
+        duration: 55,
+        tolerance: 0.028,
+        targets: [
+          { stringIndex: 0, ratio: 1 / 3, label: '1/3' },
+          { stringIndex: 1, ratio: 3 / 4, label: '3/4' },
+          { stringIndex: 2, ratio: 1 / 4, label: '1/4' },
+        ],
+      },
+    ];
+
+    let timedMode = false;
+    let currentTimedIdx = 0;
+    let timeRemaining = 0;
+    let timerRunning = false;
+    let timerExpired = false;
+    let completedTimed = new Set();
+
+    function formatTime(sec) {
+      const s = Math.max(0, Math.ceil(sec));
+      const mm = String(Math.floor(s / 60)).padStart(2, '0');
+      const ss = String(s % 60).padStart(2, '0');
+      return `${mm}:${ss}`;
+    }
+
+    function updateTimerUI() {
+      timerBadge.classList.toggle('show', timedMode);
+      if (!timedMode) return;
+      timerBadge.textContent = formatTime(timeRemaining);
+      timerBadge.classList.toggle('warn', timeRemaining <= 15 && timeRemaining > 8);
+      timerBadge.classList.toggle('danger', timeRemaining <= 8);
+    }
+
+    function startTimedPuzzle(idx) {
+      currentTimedIdx = idx;
+      const tp = TIMED_PUZZLES[currentTimedIdx];
+      timeRemaining = tp.duration;
+      timerRunning = true;
+      timerExpired = false;
+      renderPuzzle();
+      updateTimerUI();
+    }
+
     function renderPuzzle() {
+      if (timedMode) {
+        const tp = TIMED_PUZZLES[currentTimedIdx];
+        puzzleTitle.textContent = `${tp.title} • Solved ${completedTimed.size}/${TIMED_PUZZLES.length}`;
+        puzzlePrompt.innerHTML = tp.prompt;
+        puzzleFeedback.className = 'feedback';
+        puzzleFeedback.textContent = '';
+        renderProgressPills();
+        updateTimerUI();
+        return;
+      }
       const p = PUZZLES[currentPuzzleIdx];
       puzzleTitle.textContent = `${p.title} • Completed ${completedPuzzles.size}/${PUZZLES.length}`;
       puzzlePrompt.innerHTML = p.prompt;
       puzzleFeedback.className = 'feedback';
       puzzleFeedback.textContent = '';
       renderProgressPills();
+      updateTimerUI();
     }
 
     function renderProgressPills() {
-      const labels = ['1:2', '1:3', '2:3', '3:4', '1:4'];
       progressRow.innerHTML = '';
+      if (timedMode) {
+        const tLabels = ['Dual', 'Triad', 'Deep'];
+        TIMED_PUZZLES.forEach((_, idx) => {
+          const pill = document.createElement('button');
+          pill.type = 'button';
+          const done = completedTimed.has(idx);
+          pill.className = 'progress-pill' + (done ? ' done' : '') + (idx === currentTimedIdx ? ' current' : '');
+          pill.textContent = `${done ? '✓ ' : ''}${tLabels[idx]}`;
+          pill.addEventListener('click', () => startTimedPuzzle(idx));
+          progressRow.appendChild(pill);
+        });
+        return;
+      }
+      const labels = ['1:2', '1:3', '2:3', '3:4', '1:4'];
       PUZZLES.forEach((_, idx) => {
         const pill = document.createElement('button');
         pill.type = 'button';
@@ -1016,6 +1136,43 @@
     });
 
     function checkPuzzleAnswer() {
+      if (timedMode) {
+        const tp = TIMED_PUZZLES[currentTimedIdx];
+        if (timerExpired) {
+          startTimedPuzzle(currentTimedIdx);
+          return;
+        }
+        const misses = [];
+        const board = getBoard();
+        for (const t of tp.targets) {
+          const s = strings[t.stringIndex];
+          const diff = s.bridgeRatio - t.ratio;
+          if (Math.abs(diff) > tp.tolerance) {
+            misses.push(`${s.label}: slide ${diff > 0 ? 'left' : 'right'} (→${t.label})`);
+          }
+        }
+        if (misses.length === 0) {
+          timerRunning = false;
+          completedTimed.add(currentTimedIdx);
+          puzzleTitle.textContent = `${tp.title} • Solved ${completedTimed.size}/${TIMED_PUZZLES.length}`;
+          renderProgressPills();
+          puzzleFeedback.className = 'feedback correct';
+          puzzleFeedback.textContent = `Correct! All ratios aligned with ${Math.ceil(timeRemaining)}s left!`;
+          tp.targets.forEach((t, idx) => {
+            const s = strings[t.stringIndex];
+            setTimeout(() => pluckString(t.stringIndex, 'left', null, 0.95), idx * 120);
+            const bx = board.nutX + s.bridgeRatio * board.span;
+            const sy = getStringY(board, t.stringIndex);
+            spawnSparks(bx, sy, 20, '#66ff99');
+          });
+        } else {
+          puzzleFeedback.className = 'feedback incorrect';
+          puzzleFeedback.textContent = `Keep going — ${misses.join(' • ')}`;
+          playPluck(92, 0.14);
+        }
+        return;
+      }
+
       const p = PUZZLES[currentPuzzleIdx];
       const s = strings[p.targetStringIndex];
       const diff = s.bridgeRatio - p.targetRatio;
@@ -1052,14 +1209,36 @@
       }
     }
 
+    timedModeBtn.addEventListener('click', () => {
+      timedMode = !timedMode;
+      timedModeBtn.textContent = `Timed Mode: ${timedMode ? 'ON' : 'OFF'}`;
+      timedModeBtn.classList.toggle('active', timedMode);
+      checkPuzzleBtn.textContent = 'Check Answer';
+      if (timedMode) {
+        startTimedPuzzle(currentTimedIdx);
+      } else {
+        timerRunning = false;
+        timerExpired = false;
+        renderPuzzle();
+      }
+    });
+
     prevPuzzleBtn.addEventListener('click', () => {
-      currentPuzzleIdx = (currentPuzzleIdx - 1 + PUZZLES.length) % PUZZLES.length;
-      renderPuzzle();
+      if (timedMode) {
+        startTimedPuzzle((currentTimedIdx - 1 + TIMED_PUZZLES.length) % TIMED_PUZZLES.length);
+      } else {
+        currentPuzzleIdx = (currentPuzzleIdx - 1 + PUZZLES.length) % PUZZLES.length;
+        renderPuzzle();
+      }
     });
     checkPuzzleBtn.addEventListener('click', checkPuzzleAnswer);
     nextPuzzleBtn.addEventListener('click', () => {
-      currentPuzzleIdx = (currentPuzzleIdx + 1) % PUZZLES.length;
-      renderPuzzle();
+      if (timedMode) {
+        startTimedPuzzle((currentTimedIdx + 1) % TIMED_PUZZLES.length);
+      } else {
+        currentPuzzleIdx = (currentPuzzleIdx + 1) % PUZZLES.length;
+        renderPuzzle();
+      }
     });
 
     function getNearestHarmonic(ratio) {
@@ -1072,6 +1251,21 @@
     // Update simulation
     let lastTime = performance.now();
     function update(dt) {
+      // Timed multi-string puzzle countdown
+      if (timedMode && timerRunning) {
+        timeRemaining -= dt;
+        if (timeRemaining <= 0) {
+          timeRemaining = 0;
+          timerRunning = false;
+          timerExpired = true;
+          puzzleFeedback.className = 'feedback incorrect';
+          puzzleFeedback.textContent = "Time's up! Click Retry to restart this timed challenge.";
+          checkPuzzleBtn.textContent = 'Retry';
+          playPluck(80, 0.18);
+        }
+        updateTimerUI();
+      }
+
       for (const s of strings) {
         // Visual oscillation speed scaled down so waves are clearly visible
         if (s.leftWave.amp > 0.05) {
