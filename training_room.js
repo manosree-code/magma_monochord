@@ -1,0 +1,481 @@
+const canvas = document.getElementById('volcanicCanvas');
+const ctx = canvas.getContext('2d');
+const statsEl = document.getElementById('stats');
+
+let W = 0;
+let H = 0;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// Movement & physics constants
+const WALL_W = 54;
+const FLOOR_SLAB_H = 14;
+const MAX_SPEED = 310;
+const GROUND_ACCEL = 2200;
+const GROUND_DECEL = 2600;
+const AIR_ACCEL = 1400;
+const AIR_DECEL = 520;
+const GRAVITY = 1420;
+const JUMP_VY = -580;
+
+// Input handling
+const keys = {};
+const BLOCK_SCROLL = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
+
+window.addEventListener('keydown', (e) => {
+  if (BLOCK_SCROLL.has(e.code)) e.preventDefault();
+  const wasDown = Boolean(keys[e.code]);
+  keys[e.code] = true;
+  if (!wasDown && (e.code === 'KeyW' || e.code === 'ArrowUp' || e.code === 'Space')) {
+    player.jumpBuffer = 0.12;
+  }
+  if (!wasDown && e.code === 'KeyJ') triggerAttack();
+});
+
+window.addEventListener('keyup', (e) => {
+  keys[e.code] = false;
+  if ((e.code === 'KeyW' || e.code === 'ArrowUp' || e.code === 'Space') && player.vy < -180) {
+    player.vy *= 0.55;
+  }
+});
+
+window.addEventListener('blur', () => {
+  for (const k of Object.keys(keys)) keys[k] = false;
+});
+
+canvas.addEventListener('mousedown', () => triggerAttack());
+
+function moveTowards(cur, target, maxDelta) {
+  if (cur < target) return Math.min(cur + maxDelta, target);
+  if (cur > target) return Math.max(cur - maxDelta, target);
+  return target;
+}
+
+function getLavaY() {
+  return Math.floor(H * 0.8);
+}
+
+function getFloorSurfaceY() {
+  return getLavaY() - FLOOR_SLAB_H;
+}
+
+function getPlatforms() {
+  const sy = getFloorSurfaceY();
+  return [
+    { x: W * 0.14, y: sy - 102, w: 170, h: 20 },
+    { x: W * 0.41, y: sy - 178, w: 205, h: 20 },
+    { x: W * 0.69, y: sy - 114, w: 170, h: 20 },
+  ];
+}
+
+// Player state
+const player = {
+  x: 160,
+  y: 220,
+  vx: 0,
+  vy: 0,
+  w: 28,
+  h: 44,
+  facing: 1,
+  onGround: false,
+  coyoteTimer: 0,
+  jumpBuffer: 0,
+  attackTimer: 0,
+  attackCooldown: 0,
+  walkCycle: 0,
+};
+
+// Training dummy state
+const dummy = {
+  xRatio: 0.76,
+  wobble: 0,
+  hitTimer: 0,
+  hits: 0,
+};
+
+function getDummyBox() {
+  const sy = getFloorSurfaceY();
+  const dx = W * dummy.xRatio;
+  return { x: dx - 14, y: sy - 76, w: 28, h: 76 };
+}
+
+function rectsOverlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+// Particles & ambient embers
+const sparks = [];
+function spawnSparks(x, y, count, color) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const spd = 60 + Math.random() * 190;
+    sparks.push({
+      x,
+      y,
+      vx: Math.cos(a) * spd,
+      vy: Math.sin(a) * spd - 65,
+      life: 0.35 + Math.random() * 0.45,
+      maxLife: 0.8,
+      size: 2 + Math.random() * 3,
+      color,
+    });
+  }
+}
+
+const embers = Array.from({ length: 58 }, () => ({
+  x: Math.random(),
+  y: Math.random(),
+  r: 1 + Math.random() * 2.4,
+  speed: 0.03 + Math.random() * 0.06,
+  drift: (Math.random() - 0.5) * 0.018,
+  phase: Math.random() * Math.PI * 2,
+}));
+
+const stalactites = Array.from({ length: 24 }, (_, i) => ({
+  xRatio: (i + 0.3) / 24,
+  w: 18 + (i % 5) * 10,
+  h: 32 + ((i * 19) % 68),
+}));
+
+function triggerAttack() {
+  if (player.attackCooldown > 0) return;
+  player.attackTimer = 0.18;
+  player.attackCooldown = 0.3;
+
+  const reach = 56;
+  const hitBox = {
+    x: player.facing === 1 ? player.x + player.w : player.x - reach,
+    y: player.y,
+    w: reach,
+    h: player.h,
+  };
+  const dBox = getDummyBox();
+  if (rectsOverlap(hitBox, { x: dBox.x - 10, y: dBox.y, w: dBox.w + 20, h: dBox.h })) {
+    dummy.hits += 1;
+    dummy.hitTimer = 0.24;
+    dummy.wobble = player.facing * 0.36;
+    statsEl.textContent = `Dummy Hits: ${dummy.hits}`;
+    spawnSparks(dBox.x + dBox.w / 2, dBox.y + 34, 15, '#ffaa44');
+  }
+}
+
+function update(dt, nowSec) {
+  const sy = getFloorSurfaceY();
+  const platforms = getPlatforms();
+  const dBox = getDummyBox();
+  const wasOnGround = player.onGround;
+
+  if (player.coyoteTimer > 0) player.coyoteTimer -= dt;
+  if (player.jumpBuffer > 0) player.jumpBuffer -= dt;
+
+  // Horizontal smooth movement
+  let move = 0;
+  if (keys['KeyA'] || keys['ArrowLeft']) move -= 1;
+  if (keys['KeyD'] || keys['ArrowRight']) move += 1;
+
+  const accel = player.onGround ? GROUND_ACCEL : AIR_ACCEL;
+  const decel = player.onGround ? GROUND_DECEL : AIR_DECEL;
+  player.vx = moveTowards(player.vx, move * MAX_SPEED, (move !== 0 ? accel : decel) * dt);
+  if (move !== 0) player.facing = move;
+  if (player.onGround && Math.abs(player.vx) > 20) {
+    player.walkCycle += dt * (4 + Math.abs(player.vx) * 0.025);
+  }
+
+  // Jump with coyote time & buffering
+  if (player.jumpBuffer > 0 && player.coyoteTimer > 0) {
+    player.vy = JUMP_VY;
+    player.onGround = false;
+    player.coyoteTimer = 0;
+    player.jumpBuffer = 0;
+    spawnSparks(player.x + player.w / 2, player.y + player.h, 7, '#ff7733');
+  }
+
+  player.vy = Math.min(player.vy + GRAVITY * dt, 980);
+
+  // Horizontal integration + wall/dummy collision
+  const prevRight = player.x + player.w;
+  const prevLeft = player.x;
+  player.x += player.vx * dt;
+
+  if (player.x < WALL_W) {
+    player.x = WALL_W;
+    player.vx = 0;
+  } else if (player.x + player.w > W - WALL_W) {
+    player.x = W - WALL_W - player.w;
+    player.vx = 0;
+  }
+
+  if (rectsOverlap(player, dBox)) {
+    if (player.vx > 0 && prevRight <= dBox.x + 8) {
+      player.x = dBox.x - player.w;
+      player.vx = 0;
+      dummy.wobble = Math.max(dummy.wobble, 0.06);
+    } else if (player.vx < 0 && prevLeft >= dBox.x + dBox.w - 8) {
+      player.x = dBox.x + dBox.w;
+      player.vx = 0;
+      dummy.wobble = Math.min(dummy.wobble, -0.06);
+    }
+  }
+
+  // Vertical integration + platform/floor collision
+  const prevBottom = player.y + player.h;
+  player.y += player.vy * dt;
+  player.onGround = false;
+
+  if (player.y < 0) {
+    player.y = 0;
+    if (player.vy < 0) player.vy = 0;
+  }
+
+  if (player.vy >= 0) {
+    for (const p of platforms) {
+      if (
+        player.x + player.w > p.x &&
+        player.x < p.x + p.w &&
+        prevBottom <= p.y + 8 &&
+        player.y + player.h >= p.y
+      ) {
+        if (!wasOnGround && player.vy > 220) spawnSparks(player.x + player.w / 2, p.y, 5, '#cc8866');
+        player.y = p.y - player.h;
+        player.vy = 0;
+        player.onGround = true;
+        break;
+      }
+    }
+  }
+
+  if (!player.onGround && player.vy >= 0 && rectsOverlap(player, dBox) && prevBottom <= dBox.y + 10) {
+    player.y = dBox.y - player.h;
+    player.vy = 0;
+    player.onGround = true;
+  }
+
+  if (player.y + player.h >= sy) {
+    if (!wasOnGround && player.vy > 220) spawnSparks(player.x + player.w / 2, sy, 6, '#cc8866');
+    player.y = sy - player.h;
+    player.vy = 0;
+    player.onGround = true;
+  }
+
+  if (player.onGround) player.coyoteTimer = 0.1;
+
+  if (player.attackTimer > 0) player.attackTimer -= dt;
+  if (player.attackCooldown > 0) player.attackCooldown -= dt;
+  if (dummy.hitTimer > 0) dummy.hitTimer -= dt;
+  dummy.wobble *= Math.pow(0.01, dt);
+
+  for (let i = sparks.length - 1; i >= 0; i--) {
+    const p = sparks[i];
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy += 380 * dt;
+    p.life -= dt;
+    if (p.life <= 0) sparks.splice(i, 1);
+  }
+
+  for (const e of embers) {
+    e.y -= e.speed * dt;
+    e.x += (e.drift + Math.sin(nowSec * 2 + e.phase) * 0.008) * dt;
+    if (e.y < 0) {
+      e.y = 0.92;
+      e.x = Math.random();
+    }
+  }
+}
+
+function drawScenery(t) {
+  const lavaY = getLavaY();
+  const sy = getFloorSurfaceY();
+
+  // Underground cavern gradient
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#0c0609');
+  bg.addColorStop(0.55, '#1d0c10');
+  bg.addColorStop(0.84, '#38120e');
+  bg.addColorStop(1, '#5d190b');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Columnar lava basalt wall across the background
+  const colW = 54;
+  const cols = Math.ceil(W / colW) + 1;
+  for (let i = 0; i < cols; i++) {
+    const x = i * colW;
+    const shade = 18 + (i % 3) * 6;
+    ctx.fillStyle = `rgb(${shade + 9}, ${shade}, ${shade + 4})`;
+    ctx.fillRect(x, 0, colW - 2, lavaY);
+
+    // Pulsing molten lava veins between basalt columns
+    if (i % 2 === 0) {
+      const pulse = 0.38 + Math.sin(t * 2.5 + i) * 0.16;
+      ctx.fillStyle = `rgba(255, 92, 22, ${pulse})`;
+      ctx.fillRect(x + colW - 3, 28 + (i % 4) * 32, 3, lavaY - 40);
+    }
+  }
+
+  // Branching glowing fissures on the basalt wall
+  ctx.save();
+  ctx.strokeStyle = `rgba(255, 115, 35, ${0.32 + Math.sin(t * 2.2) * 0.1})`;
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 5; i++) {
+    const fx = W * (0.16 + i * 0.17);
+    ctx.beginPath();
+    ctx.moveTo(fx, sy);
+    ctx.lineTo(fx - 20, sy - 85);
+    ctx.lineTo(fx + 12, sy - 165);
+    ctx.lineTo(fx - 8, sy - 245);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Ceiling stalactites
+  ctx.fillStyle = '#140a0d';
+  for (const s of stalactites) {
+    const sx = s.xRatio * W;
+    ctx.beginPath();
+    ctx.moveTo(sx - s.w / 2, 0);
+    ctx.lineTo(sx + s.w / 2, 0);
+    ctx.lineTo(sx, s.h);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Side basalt walls
+  ctx.fillStyle = '#170b0e';
+  ctx.fillRect(0, 0, WALL_W, lavaY);
+  ctx.fillRect(W - WALL_W, 0, WALL_W, lavaY);
+
+  // Underground bubbling lava pool
+  const lavaGrad = ctx.createLinearGradient(0, lavaY, 0, H);
+  lavaGrad.addColorStop(0, '#ff5c14');
+  lavaGrad.addColorStop(0.32, '#ff8d24');
+  lavaGrad.addColorStop(1, '#a01b08');
+  ctx.fillStyle = lavaGrad;
+  ctx.fillRect(0, lavaY, W, H - lavaY);
+
+  ctx.fillStyle = 'rgba(255, 225, 120, 0.36)';
+  for (let x = 0; x < W; x += 48) {
+    const wave = Math.sin(t * 3 + x * 0.03) * 3;
+    ctx.fillRect(x, lavaY + 6 + wave, 26, 4);
+  }
+
+  // Solid basalt training floor slab
+  ctx.fillStyle = '#2a1c20';
+  ctx.fillRect(WALL_W - 8, sy, W - (WALL_W - 8) * 2, FLOOR_SLAB_H + 4);
+  ctx.fillStyle = '#4e333a';
+  ctx.fillRect(WALL_W - 8, sy, W - (WALL_W - 8) * 2, 4);
+}
+
+function drawPlatforms() {
+  for (const p of getPlatforms()) {
+    ctx.fillStyle = '#26181c';
+    ctx.fillRect(p.x, p.y, p.w, p.h);
+    ctx.fillStyle = '#ff6f28';
+    ctx.fillRect(p.x, p.y + p.h - 3, p.w, 3);
+    ctx.fillStyle = '#4d3339';
+    ctx.fillRect(p.x, p.y, p.w, 4);
+  }
+}
+
+function drawDummy() {
+  const sy = getFloorSurfaceY();
+  const dx = W * dummy.xRatio;
+
+  ctx.save();
+  ctx.translate(dx, sy);
+  ctx.rotate(dummy.wobble);
+
+  ctx.fillStyle = '#4a3228';
+  ctx.fillRect(-4, -64, 8, 64);
+
+  ctx.fillStyle = dummy.hitTimer > 0 ? '#ff9955' : '#7a523e';
+  ctx.fillRect(-14, -56, 28, 34);
+
+  ctx.fillStyle = dummy.hitTimer > 0 ? '#ffcc88' : '#966850';
+  ctx.fillRect(-10, -76, 20, 18);
+
+  ctx.strokeStyle = '#ff5522';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, -39, 7, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawPlayer() {
+  const px = player.x;
+  const py = player.y;
+  const bob = player.onGround && Math.abs(player.vx) > 10 ? Math.abs(Math.sin(player.walkCycle)) * 3 : 0;
+
+  ctx.save();
+  const glow = ctx.createRadialGradient(
+    px + player.w / 2, py + player.h / 2, 4,
+    px + player.w / 2, py + player.h / 2, 46
+  );
+  glow.addColorStop(0, 'rgba(255, 125, 42, 0.28)');
+  glow.addColorStop(1, 'rgba(255, 125, 42, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(px - 32, py - 24, player.w + 64, player.h + 48);
+
+  // Cloak / body
+  ctx.fillStyle = '#2d2430';
+  ctx.fillRect(px + 4, py + 14 - bob, player.w - 8, player.h - 14);
+  // Hood
+  ctx.fillStyle = '#3d3040';
+  ctx.fillRect(px + 5, py - bob, player.w - 10, 16);
+  // Glowing visor
+  ctx.fillStyle = '#ff9442';
+  ctx.fillRect(player.facing === 1 ? px + 14 : px + 6, py + 5 - bob, 8, 4);
+
+  // Attack slash arc
+  if (player.attackTimer > 0) {
+    ctx.strokeStyle = '#ffbb55';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    const cx = player.facing === 1 ? px + player.w + 8 : px - 8;
+    const cy = py + 22;
+    if (player.facing === 1) ctx.arc(cx, cy, 26, -0.9, 0.9);
+    else ctx.arc(cx, cy, 26, Math.PI - 0.9, Math.PI + 0.9);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawParticles(t) {
+  for (const e of embers) {
+    ctx.fillStyle = `rgba(255, 145, 55, ${0.38 + Math.sin(t * 4 + e.phase) * 0.26})`;
+    ctx.beginPath();
+    ctx.arc(e.x * W, e.y * H, e.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (const p of sparks) {
+    ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x, p.y, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+}
+
+let lastTime = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+  const t = now * 0.001;
+
+  update(dt, t);
+  drawScenery(t);
+  drawPlatforms();
+  drawDummy();
+  drawPlayer();
+  drawParticles(t);
+
+  requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);
