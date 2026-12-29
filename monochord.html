@@ -163,6 +163,86 @@
       background: rgba(214, 69, 48, 0.28);
       border: 1px solid rgba(255, 118, 92, 0.65);
     }
+    .bridge-panel {
+      position: fixed;
+      top: 78px;
+      right: 16px;
+      width: 270px;
+      background: rgba(18, 10, 12, 0.84);
+      border: 1px solid rgba(255, 125, 55, 0.38);
+      border-radius: 12px;
+      padding: 10px 12px;
+      backdrop-filter: blur(6px);
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 5;
+    }
+    .bridge-panel.collapsed .bridge-list {
+      display: none;
+    }
+    .bridge-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #ffab66;
+    }
+    .bridge-header button {
+      padding: 3px 8px;
+      font-size: 11px;
+    }
+    .bridge-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: rgba(255, 120, 45, 0.07);
+      border: 1px solid rgba(255, 120, 45, 0.18);
+    }
+    .bridge-row-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: #ffe2cc;
+      font-weight: 600;
+    }
+    .bridge-row-meta {
+      font-size: 11px;
+      color: #e6c2ab;
+      font-weight: 500;
+    }
+    .bridge-slider-wrap {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .bridge-slider-wrap input[type="range"] {
+      flex: 1;
+      accent-color: #ff8c3a;
+      cursor: pointer;
+    }
+    .mini-btn {
+      padding: 2px 6px;
+      font-size: 11px;
+      border-radius: 5px;
+      min-width: 24px;
+    }
+    .preset-row {
+      display: flex;
+      gap: 4px;
+    }
+    .preset-row .mini-btn {
+      flex: 1;
+      padding: 2px 4px;
+      font-size: 10.5px;
+    }
   </style>
 </head>
 <body>
@@ -181,6 +261,14 @@
       <a class="btn" href="index.html">Training Room</a>
       <a class="btn" href="magma_chamber.html">Magma Chamber &rarr;</a>
     </div>
+  </div>
+
+  <div class="bridge-panel" id="bridgePanel">
+    <div class="bridge-header">
+      <span>Bridge Positions</span>
+      <button id="toggleBridgePanelBtn" type="button">Hide</button>
+    </div>
+    <div class="bridge-list" id="bridgeList"></div>
   </div>
 
   <div class="puzzle-panel" id="puzzlePanel">
@@ -211,6 +299,9 @@
     const checkPuzzleBtn = document.getElementById('checkPuzzleBtn');
     const nextPuzzleBtn = document.getElementById('nextPuzzleBtn');
     const puzzleFeedback = document.getElementById('puzzleFeedback');
+    const bridgePanel = document.getElementById('bridgePanel');
+    const bridgeList = document.getElementById('bridgeList');
+    const toggleBridgePanelBtn = document.getElementById('toggleBridgePanelBtn');
 
     let W = 0;
     let H = 0;
@@ -443,6 +534,124 @@
     let hoverBridge = -1;
     let hoverString = -1;
 
+    function setBridgeRatio(index, ratio, preview = false) {
+      const s = strings[index];
+      let clamped = Math.max(0.18, Math.min(0.92, ratio));
+      if (snapEnabled && !preview) {
+        for (const h of HARMONICS) {
+          if (Math.abs(clamped - h.ratio) < 0.018) {
+            clamped = h.ratio;
+            break;
+          }
+        }
+      }
+      s.bridgeRatio = clamped;
+      s.leftWave.freq = s.baseFreq / clamped;
+      s.rightWave.freq = s.baseFreq / (1 - clamped);
+      syncBridgeControls(index);
+    }
+
+    const bridgeUI = [];
+    function buildBridgeControls() {
+      bridgeList.innerHTML = '';
+      strings.forEach((s, idx) => {
+        const row = document.createElement('div');
+        row.className = 'bridge-row';
+
+        const top = document.createElement('div');
+        top.className = 'bridge-row-top';
+        const nameEl = document.createElement('span');
+        nameEl.textContent = `${s.label} String`;
+        const metaEl = document.createElement('span');
+        metaEl.className = 'bridge-row-meta';
+        top.appendChild(nameEl);
+        top.appendChild(metaEl);
+
+        const sliderWrap = document.createElement('div');
+        sliderWrap.className = 'bridge-slider-wrap';
+
+        const minusBtn = document.createElement('button');
+        minusBtn.type = 'button';
+        minusBtn.className = 'mini-btn';
+        minusBtn.textContent = '−';
+        minusBtn.title = 'Move bridge left 1%';
+        minusBtn.addEventListener('click', () => {
+          setBridgeRatio(idx, s.bridgeRatio - 0.01, true);
+          pluckString(idx, 'left', null, 0.55);
+        });
+
+        const slider = document.createElement('input');
+        slider.type = 'range';
+        slider.min = '18';
+        slider.max = '92';
+        slider.step = '0.5';
+        slider.value = String((s.bridgeRatio * 100).toFixed(1));
+        slider.addEventListener('input', () => {
+          setBridgeRatio(idx, parseFloat(slider.value) / 100, true);
+        });
+        slider.addEventListener('change', () => {
+          pluckString(idx, 'left', null, 0.65);
+        });
+
+        const plusBtn = document.createElement('button');
+        plusBtn.type = 'button';
+        plusBtn.className = 'mini-btn';
+        plusBtn.textContent = '+';
+        plusBtn.title = 'Move bridge right 1%';
+        plusBtn.addEventListener('click', () => {
+          setBridgeRatio(idx, s.bridgeRatio + 0.01, true);
+          pluckString(idx, 'left', null, 0.55);
+        });
+
+        sliderWrap.appendChild(minusBtn);
+        sliderWrap.appendChild(slider);
+        sliderWrap.appendChild(plusBtn);
+
+        const presetRow = document.createElement('div');
+        presetRow.className = 'preset-row';
+        [
+          { label: '1/3', val: 1 / 3 },
+          { label: '1/2', val: 1 / 2 },
+          { label: '2/3', val: 2 / 3 },
+          { label: '3/4', val: 3 / 4 },
+        ].forEach((pr) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'mini-btn';
+          btn.textContent = pr.label;
+          btn.addEventListener('click', () => {
+            setBridgeRatio(idx, pr.val, true);
+            pluckString(idx, 'left', null, 0.8);
+          });
+          presetRow.appendChild(btn);
+        });
+
+        row.appendChild(top);
+        row.appendChild(sliderWrap);
+        row.appendChild(presetRow);
+        bridgeList.appendChild(row);
+        bridgeUI.push({ slider, metaEl });
+        syncBridgeControls(idx);
+      });
+    }
+
+    function syncBridgeControls(index) {
+      const ui = bridgeUI[index];
+      if (!ui) return;
+      const s = strings[index];
+      const pct = s.bridgeRatio * 100;
+      const freq = (s.baseFreq / s.bridgeRatio).toFixed(1);
+      ui.slider.value = String(pct.toFixed(1));
+      ui.metaEl.textContent = `${Math.round(pct)}% • ${freq} Hz`;
+    }
+
+    toggleBridgePanelBtn.addEventListener('click', () => {
+      const collapsed = bridgePanel.classList.toggle('collapsed');
+      toggleBridgePanelBtn.textContent = collapsed ? 'Show' : 'Hide';
+    });
+
+    buildBridgeControls();
+
     function getPointerPos(e) {
       const rect = canvas.getBoundingClientRect();
       return { x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -497,21 +706,7 @@
 
       if (activeBridge !== -1) {
         let ratio = (x - board.nutX) / board.span;
-        ratio = Math.max(0.18, Math.min(0.92, ratio));
-
-        if (snapEnabled) {
-          for (const h of HARMONICS) {
-            if (Math.abs(ratio - h.ratio) < 0.018) {
-              ratio = h.ratio;
-              break;
-            }
-          }
-        }
-
-        const s = strings[activeBridge];
-        s.bridgeRatio = ratio;
-        s.leftWave.freq = s.baseFreq / ratio;
-        s.rightWave.freq = s.baseFreq / (1 - ratio);
+        setBridgeRatio(activeBridge, ratio, false);
         return;
       }
 
@@ -551,8 +746,8 @@
     });
 
     resetBtn.addEventListener('click', () => {
-      strings.forEach((s) => {
-        s.bridgeRatio = s.defaultRatio;
+      strings.forEach((s, idx) => {
+        setBridgeRatio(idx, s.defaultRatio, true);
       });
       puzzleFeedback.className = 'feedback';
       puzzleFeedback.textContent = '';
