@@ -277,6 +277,7 @@
       <div class="puzzle-prompt" id="puzzlePrompt">Move the <strong>A2</strong> bridge to <strong>1/2</strong> (50%) of the string length.</div>
     </div>
     <div class="puzzle-actions">
+      <button id="prevPuzzleBtn" type="button">&larr; Prev</button>
       <button id="checkPuzzleBtn" type="button">Check Answer</button>
       <button id="nextPuzzleBtn" type="button">Next Puzzle &rarr;</button>
     </div>
@@ -284,7 +285,7 @@
   </div>
 
   <div class="legend">
-    Harmonic nodes: <strong>1/3</strong> Twelfth &bull; <strong>1/2</strong> Octave &bull; <strong>2/3</strong> Fifth &bull; <strong>3/4</strong> Fourth &bull; <strong>4/5</strong> Maj 3rd &bull; <strong>5/6</strong> Min 3rd &bull; <strong>8/9</strong> Whole Tone
+    Harmonic nodes: <strong>1/4</strong> 1:4 &bull; <strong>1/3</strong> 1:3 &bull; <strong>1/2</strong> Octave &bull; <strong>2/3</strong> Fifth &bull; <strong>3/4</strong> Fourth &bull; <strong>4/5</strong> Maj 3rd &bull; <strong>5/6</strong> Min 3rd &bull; <strong>8/9</strong> Whole Tone
   </div>
 
   <script>
@@ -296,6 +297,7 @@
     const resetBtn = document.getElementById('resetBtn');
     const puzzleTitle = document.getElementById('puzzleTitle');
     const puzzlePrompt = document.getElementById('puzzlePrompt');
+    const prevPuzzleBtn = document.getElementById('prevPuzzleBtn');
     const checkPuzzleBtn = document.getElementById('checkPuzzleBtn');
     const nextPuzzleBtn = document.getElementById('nextPuzzleBtn');
     const puzzleFeedback = document.getElementById('puzzleFeedback');
@@ -307,10 +309,10 @@
     let H = 0;
     let snapEnabled = true;
 
-    // Basic string ratio puzzles (1:2 and 1:3)
+    // String ratio challenges (1:2, 1:3, 2:3, 3:4, and 1:4)
     const PUZZLES = [
       {
-        title: 'Puzzle 1 of 2 • Ratio 1:2',
+        title: 'Challenge 1 of 5 • Ratio 1:2',
         prompt: 'Move the <strong>A2</strong> bridge to <strong>1/2</strong> (50%) of the string length.',
         targetStringIndex: 0,
         targetRatio: 1 / 2,
@@ -318,12 +320,36 @@
         label: '1:2 (Octave)',
       },
       {
-        title: 'Puzzle 2 of 2 • Ratio 1:3',
+        title: 'Challenge 2 of 5 • Ratio 1:3',
         prompt: 'Move the <strong>A2</strong> bridge to <strong>1/3</strong> (33%) of the string length.',
         targetStringIndex: 0,
         targetRatio: 1 / 3,
         tolerance: 0.025,
         label: '1:3 (Twelfth)',
+      },
+      {
+        title: 'Challenge 3 of 5 • Ratio 2:3',
+        prompt: 'Move the <strong>D3</strong> bridge to <strong>2/3</strong> (67%) of the string length.',
+        targetStringIndex: 1,
+        targetRatio: 2 / 3,
+        tolerance: 0.025,
+        label: '2:3 (Perfect Fifth)',
+      },
+      {
+        title: 'Challenge 4 of 5 • Ratio 3:4',
+        prompt: 'Move the <strong>D3</strong> bridge to <strong>3/4</strong> (75%) of the string length.',
+        targetStringIndex: 1,
+        targetRatio: 3 / 4,
+        tolerance: 0.025,
+        label: '3:4 (Perfect Fourth)',
+      },
+      {
+        title: 'Challenge 5 of 5 • Ratio 1:4',
+        prompt: 'Move the <strong>A3</strong> bridge to <strong>1/4</strong> (25%) of the string length.',
+        targetStringIndex: 2,
+        targetRatio: 1 / 4,
+        tolerance: 0.025,
+        label: '1:4 (Double Octave)',
       },
     ];
     let currentPuzzleIdx = 0;
@@ -350,6 +376,7 @@
 
     // Harmonic ratio markers along the string (left nut = 0, right saddle = 1)
     const HARMONICS = [
+      { ratio: 1 / 4, label: '1/4', name: '1:4' },
       { ratio: 1 / 3, label: '1/3', name: '1:3' },
       { ratio: 1 / 2, label: '1/2', name: 'Octave' },
       { ratio: 3 / 5, label: '3/5', name: 'Maj 6th' },
@@ -610,6 +637,7 @@
         const presetRow = document.createElement('div');
         presetRow.className = 'preset-row';
         [
+          { label: '1/4', val: 1 / 4 },
           { label: '1/3', val: 1 / 3 },
           { label: '1/2', val: 1 / 2 },
           { label: '2/3', val: 2 / 3 },
@@ -769,11 +797,15 @@
       } else {
         const direction = diff > 0 ? 'left (shorter)' : 'right (longer)';
         puzzleFeedback.className = 'feedback incorrect';
-        puzzleFeedback.textContent = `Incorrect — currently ${Math.round(s.bridgeRatio * 100)}%. Slide the A2 bridge ${direction}.`;
+        puzzleFeedback.textContent = `Incorrect — currently ${Math.round(s.bridgeRatio * 100)}%. Slide the ${s.label} bridge ${direction}.`;
         playPluck(92, 0.14);
       }
     }
 
+    prevPuzzleBtn.addEventListener('click', () => {
+      currentPuzzleIdx = (currentPuzzleIdx - 1 + PUZZLES.length) % PUZZLES.length;
+      renderPuzzle();
+    });
     checkPuzzleBtn.addEventListener('click', checkPuzzleAnswer);
     nextPuzzleBtn.addEventListener('click', () => {
       currentPuzzleIdx = (currentPuzzleIdx + 1) % PUZZLES.length;
