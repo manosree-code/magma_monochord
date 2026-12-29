@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Magma Monochord — Vibrating Strings & Movable Bridges</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      background: #0b0608;
+      color: #f6e7dc;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      overflow: hidden;
+      height: 100vh;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: default;
+      touch-action: none;
+    }
+    .hud {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      pointer-events: none;
+    }
+    .panel {
+      background: rgba(18, 10, 12, 0.78);
+      border: 1px solid rgba(255, 115, 45, 0.35);
+      border-radius: 12px;
+      padding: 12px 16px;
+      backdrop-filter: blur(6px);
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+      pointer-events: auto;
+    }
+    .title h1 {
+      font-size: 16px;
+      font-weight: 700;
+      color: #ff9a52;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+    .title p {
+      font-size: 12.5px;
+      color: #d9bfb0;
+      line-height: 1.45;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    button, a.btn {
+      appearance: none;
+      background: rgba(255, 115, 45, 0.16);
+      border: 1px solid rgba(255, 125, 55, 0.45);
+      color: #ffe2cc;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.15s ease, transform 0.1s ease, border-color 0.15s ease;
+    }
+    button:hover, a.btn:hover {
+      background: rgba(255, 115, 45, 0.32);
+      border-color: rgba(255, 165, 95, 0.8);
+    }
+    button:active, a.btn:active {
+      transform: translateY(1px);
+    }
+    button.active {
+      background: rgba(255, 120, 40, 0.55);
+      border-color: #ffbf80;
+      color: #fff8f0;
+    }
+    .legend {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 12px;
+      color: #d9b8a6;
+      background: rgba(18, 10, 12, 0.7);
+      border: 1px solid rgba(255, 115, 45, 0.25);
+      border-radius: 999px;
+      padding: 6px 14px;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+
+  <div class="hud">
+    <div class="panel title">
+      <h1>Magma Monochord</h1>
+      <p>Click a string to pluck &bull; Drag a glowing bridge to tune pitch</p>
+    </div>
+
+    <div class="panel controls">
+      <button id="pluckAllBtn" type="button">Pluck All</button>
+      <button id="snapBtn" type="button" class="active">Harmonic Snap: ON</button>
+      <button id="resetBtn" type="button">Reset Bridges</button>
+      <a class="btn" href="index.html">Training Room &rarr;</a>
+    </div>
+  </div>
+
+  <div class="legend">
+    Harmonic nodes: <strong>1/2</strong> Octave &bull; <strong>2/3</strong> Fifth &bull; <strong>3/4</strong> Fourth &bull; <strong>4/5</strong> Maj 3rd &bull; <strong>5/6</strong> Min 3rd &bull; <strong>8/9</strong> Whole Tone
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    const pluckAllBtn = document.getElementById('pluckAllBtn');
+    const snapBtn = document.getElementById('snapBtn');
+    const resetBtn = document.getElementById('resetBtn');
+
+    let W = 0;
+    let H = 0;
+    let snapEnabled = true;
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = Math.floor(W * dpr);
+      canvas.height = Math.floor(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // Harmonic ratio markers along the string (left nut = 0, right saddle = 1)
+    const HARMONICS = [
+      { ratio: 1 / 2, label: '1/2', name: 'Octave' },
+      { ratio: 3 / 5, label: '3/5', name: 'Maj 6th' },
+      { ratio: 2 / 3, label: '2/3', name: 'Fifth' },
+      { ratio: 3 / 4, label: '3/4', name: 'Fourth' },
+      { ratio: 4 / 5, label: '4/5', name: 'Maj 3rd' },
+      { ratio: 5 / 6, label: '5/6', name: 'Min 3rd' },
+      { ratio: 8 / 9, label: '8/9', name: 'Tone' },
+    ];
+
+    // Monochord layout derived from viewport
+    function getBoard() {
+      const padX = Math.max(70, Math.min(130, W * 0.1));
+      const boardW = Math.max(360, W - padX * 2);
+      const boardH = Math.min(340, Math.max(240, H * 0.48));
+      const x = (W - boardW) / 2;
+      const y = (H - boardH) / 2 + 12;
+      const nutX = x + 68;
+      const saddleX = x + boardW - 68;
+      const span = saddleX - nutX;
+      return { x, y, w: boardW, h: boardH, nutX, saddleX, span };
+    }
+
+    // String definitions
+    const strings = [
+      {
+        label: 'A2',
+        baseFreq: 110.0,
+        bridgeRatio: 2 / 3,
+        defaultRatio: 2 / 3,
+        thickness: 4.5,
+        color: '#ffb066',
+        glow: '#ff6a1a',
+        leftWave: { amp: 0, phase: 0, freq: 110 / (2 / 3) },
+        rightWave: { amp: 0, phase: 0, freq: 110 / (1 / 3) },
+      },
+      {
+        label: 'D3',
+        baseFreq: 146.83,
+        bridgeRatio: 3 / 4,
+        defaultRatio: 3 / 4,
+        thickness: 3.5,
+        color: '#ffd080',
+        glow: '#ff8c2a',
+        leftWave: { amp: 0, phase: 0, freq: 146.83 / (3 / 4) },
+        rightWave: { amp: 0, phase: 0, freq: 146.83 / (1 / 4) },
+      },
+      {
+        label: 'A3',
+        baseFreq: 220.0,
+        bridgeRatio: 1 / 2,
+        defaultRatio: 1 / 2,
+        thickness: 2.5,
+        color: '#ffe8b0',
+        glow: '#ffaa44',
+        leftWave: { amp: 0, phase: 0, freq: 220 / (1 / 2) },
+        rightWave: { amp: 0, phase: 0, freq: 220 / (1 / 2) },
+      },
+    ];
+
+    function getStringY(board, index) {
+      const top = board.y + 72;
+      const bottom = board.y + board.h - 72;
+      const step = (bottom - top) / (strings.length - 1);
+      return top + step * index;
+    }
+
+    // Spark particles when plucking strings
+    const sparks = [];
+    function spawnSparks(x, y, count, color) {
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 35 + Math.random() * 140;
+        sparks.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 40,
+          life: 0.35 + Math.random() * 0.45,
+          maxLife: 0.8,
+          r: 1.5 + Math.random() * 2.5,
+          color,
+        });
+      }
+    }
+
+    // Ambient floating embers
+    const embers = Array.from({ length: 36 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: 0.9 + Math.random() * 2,
+      speed: 0.025 + Math.random() * 0.045,
+      phase: Math.random() * Math.PI * 2,
+    }));
+
+    // Web Audio API plucked-string synthesizer
+    let audioCtx = null;
+    function getAudioCtx() {
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (AudioContext) audioCtx = new AudioContext();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      return audioCtx;
+    }
+
+    function playPluck(freq, volume = 0.22) {
+      const ac = getAudioCtx();
+      if (!ac) return;
+      const now = ac.currentTime;
+      const safeFreq = Math.max(55, Math.min(2400, freq));
+
+      // Fundamental + warm harmonic overtone
+      const osc1 = ac.createOscillator();
+      const osc2 = ac.createOscillator();
+      const filter = ac.createBiquadFilter();
+      const gain = ac.createGain();
+
+      osc1.type = 'sawtooth';
+      osc1.frequency.setValueAtTime(safeFreq * 1.004, now);
+      osc1.frequency.exponentialRampToValueAtTime(safeFreq, now + 0.06);
+
+      osc2.type = 'triangle';
+      osc2.frequency.setValueAtTime(safeFreq * 2, now);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(Math.min(5200, safeFreq * 8), now);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(240, safeFreq * 1.8), now + 1.5);
+      filter.Q.value = 1.4;
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(volume, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 2.2);
+
+      const overtoneGain = ac.createGain();
+      overtoneGain.gain.setValueAtTime(0.28, now);
+
+      osc1.connect(filter);
+      osc2.connect(overtoneGain);
+      overtoneGain.connect(filter);
+      filter.connect(gain);
+      gain.connect(ac.destination);
+
+      osc1.start(now);
+      osc2.start(now);
+      osc1.stop(now + 2.3);
+      osc2.stop(now + 2.3);
+    }
+
+    function pluckString(index, segment = 'left', clickX = null, strength = 1) {
+      const s = strings[index];
+      const board = getBoard();
+      const sy = getStringY(board, index);
+      const bridgeX = board.nutX + s.bridgeRatio * board.span;
+
+      const leftLen = s.bridgeRatio;
+      const rightLen = 1 - s.bridgeRatio;
+
+      if (segment === 'left') {
+        const freq = s.baseFreq / leftLen;
+        s.leftWave.amp = Math.min(26, 18 * strength);
+        s.leftWave.phase = 0;
+        s.leftWave.freq = freq;
+        playPluck(freq, 0.22 * strength);
+        const px = clickX ?? (board.nutX + bridgeX) / 2;
+        spawnSparks(px, sy, 10, s.color);
+      } else {
+        const freq = s.baseFreq / Math.max(0.08, rightLen);
+        s.rightWave.amp = Math.min(22, 14 * strength);
+        s.rightWave.phase = 0;
+        s.rightWave.freq = freq;
+        playPluck(freq, 0.16 * strength);
+        const px = clickX ?? (bridgeX + board.saddleX) / 2;
+        spawnSparks(px, sy, 8, '#ff9944');
+      }
+    }
+
+    // Pointer interaction (drag bridges, click/pluck strings)
+    let activeBridge = -1;
+    let hoverBridge = -1;
+    let hoverString = -1;
+
+    function getPointerPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    }
+
+    function findBridgeAt(px, py) {
+      const board = getBoard();
+      for (let i = 0; i < strings.length; i++) {
+        const sy = getStringY(board, i);
+        const bx = board.nutX + strings[i].bridgeRatio * board.span;
+        if (Math.abs(px - bx) <= 18 && Math.abs(py - sy) <= 28) {
+          return i;
+        }
+      }
+      return -1;
+    }
+
+    function findStringAt(px, py) {
+      const board = getBoard();
+      if (px < board.nutX || px > board.saddleX) return -1;
+      for (let i = 0; i < strings.length; i++) {
+        const sy = getStringY(board, i);
+        if (Math.abs(py - sy) <= 22) {
+          return i;
+        }
+      }
+      return -1;
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      const { x, y } = getPointerPos(e);
+      const bIdx = findBridgeAt(x, y);
+      if (bIdx !== -1) {
+        activeBridge = bIdx;
+        canvas.setPointerCapture(e.pointerId);
+        canvas.style.cursor = 'grabbing';
+        return;
+      }
+
+      const sIdx = findStringAt(x, y);
+      if (sIdx !== -1) {
+        const board = getBoard();
+        const bx = board.nutX + strings[sIdx].bridgeRatio * board.span;
+        const segment = x <= bx ? 'left' : 'right';
+        pluckString(sIdx, segment, x, 1);
+      }
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      const { x, y } = getPointerPos(e);
+      const board = getBoard();
+
+      if (activeBridge !== -1) {
+        let ratio = (x - board.nutX) / board.span;
+        ratio = Math.max(0.18, Math.min(0.92, ratio));
+
+        if (snapEnabled) {
+          for (const h of HARMONICS) {
+            if (Math.abs(ratio - h.ratio) < 0.018) {
+              ratio = h.ratio;
+              break;
+            }
+          }
+        }
+
+        const s = strings[activeBridge];
+        s.bridgeRatio = ratio;
+        s.leftWave.freq = s.baseFreq / ratio;
+        s.rightWave.freq = s.baseFreq / (1 - ratio);
+        return;
+      }
+
+      hoverBridge = findBridgeAt(x, y);
+      hoverString = hoverBridge === -1 ? findStringAt(x, y) : -1;
+
+      if (hoverBridge !== -1) {
+        canvas.style.cursor = 'grab';
+      } else if (hoverString !== -1) {
+        canvas.style.cursor = 'pointer';
+      } else {
+        canvas.style.cursor = 'default';
+      }
+    });
+
+    canvas.addEventListener('pointerup', (e) => {
+      if (activeBridge !== -1) {
+        // Gentle preview pluck when releasing a bridge
+        pluckString(activeBridge, 'left', null, 0.72);
+        activeBridge = -1;
+        canvas.releasePointerCapture(e.pointerId);
+        canvas.style.cursor = 'default';
+      }
+    });
+
+    // Buttons
+    pluckAllBtn.addEventListener('click', () => {
+      strings.forEach((_, idx) => {
+        setTimeout(() => pluckString(idx, 'left', null, 0.95), idx * 140);
+      });
+    });
+
+    snapBtn.addEventListener('click', () => {
+      snapEnabled = !snapEnabled;
+      snapBtn.textContent = `Harmonic Snap: ${snapEnabled ? 'ON' : 'OFF'}`;
+      snapBtn.classList.toggle('active', snapEnabled);
+    });
+
+    resetBtn.addEventListener('click', () => {
+      strings.forEach((s) => {
+        s.bridgeRatio = s.defaultRatio;
+      });
+    });
+
+    function getNearestHarmonic(ratio) {
+      for (const h of HARMONICS) {
+        if (Math.abs(ratio - h.ratio) < 0.008) return h;
+      }
+      return null;
+    }
+
+    // Update simulation
+    let lastTime = performance.now();
+    function update(dt) {
+      for (const s of strings) {
+        // Visual oscillation speed scaled down so waves are clearly visible
+        if (s.leftWave.amp > 0.05) {
+          const visSpeed = 24 + Math.min(34, s.leftWave.freq * 0.06);
+          s.leftWave.phase += dt * visSpeed;
+          s.leftWave.amp *= Math.pow(0.14, dt);
+        } else {
+          s.leftWave.amp = 0;
+        }
+
+        if (s.rightWave.amp > 0.05) {
+          const visSpeed = 30 + Math.min(42, s.rightWave.freq * 0.06);
+          s.rightWave.phase += dt * visSpeed;
+          s.rightWave.amp *= Math.pow(0.10, dt);
+        } else {
+          s.rightWave.amp = 0;
+        }
+      }
+
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const p = sparks[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 220 * dt;
+        p.life -= dt;
+        if (p.life <= 0) sparks.splice(i, 1);
+      }
+
+      for (const e of embers) {
+        e.y -= e.speed * dt;
+        e.x += Math.sin(performance.now() * 0.0018 + e.phase) * 0.006 * dt;
+        if (e.y < 0) {
+          e.y = 1.02;
+          e.x = Math.random();
+        }
+      }
+    }
+
+    function drawBackground(time) {
+      const bg = ctx.createRadialGradient(W * 0.5, H * 0.52, 40, W * 0.5, H * 0.5, Math.max(W, H) * 0.72);
+      bg.addColorStop(0, '#2a1210');
+      bg.addColorStop(0.55, '#140a0c');
+      bg.addColorStop(1, '#080406');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Ambient magma embers
+      for (const e of embers) {
+        const alpha = 0.25 + Math.sin(time * 3 + e.phase) * 0.2;
+        ctx.fillStyle = `rgba(255, 130, 45, ${Math.max(0.05, alpha)})`;
+        ctx.beginPath();
+        ctx.arc(e.x * W, e.y * H, e.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawBoard(board) {
+      // Warm magma shadow under soundboard
+      ctx.save();
+      ctx.shadowColor = 'rgba(255, 90, 25, 0.28)';
+      ctx.shadowBlur = 42;
+      ctx.fillStyle = '#1d1214';
+      ctx.beginPath();
+      ctx.roundRect(board.x, board.y, board.w, board.h, 16);
+      ctx.fill();
+      ctx.restore();
+
+      // Basalt / charred-wood body gradient
+      const bodyGrad = ctx.createLinearGradient(0, board.y, 0, board.y + board.h);
+      bodyGrad.addColorStop(0, '#2b1b1e');
+      bodyGrad.addColorStop(0.5, '#1b1113');
+      bodyGrad.addColorStop(1, '#261719');
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.roundRect(board.x, board.y, board.w, board.h, 16);
+      ctx.fill();
+
+      // Glowing border trim
+      ctx.strokeStyle = 'rgba(255, 120, 45, 0.42)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Resonance sound hole
+      const holeX = board.nutX + board.span * 0.34;
+      const holeY = board.y + board.h / 2;
+      const holeR = Math.min(54, board.h * 0.2);
+      const holeGrad = ctx.createRadialGradient(holeX, holeY, 6, holeX, holeY, holeR);
+      holeGrad.addColorStop(0, '#3a140c');
+      holeGrad.addColorStop(0.65, '#120809');
+      holeGrad.addColorStop(1, '#090405');
+      ctx.fillStyle = holeGrad;
+      ctx.beginPath();
+      ctx.arc(holeX, holeY, holeR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 130, 50, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Harmonic ratio guide lines across the soundboard
+      ctx.save();
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      for (const h of HARMONICS) {
+        const hx = board.nutX + h.ratio * board.span;
+        ctx.strokeStyle = 'rgba(255, 145, 75, 0.18)';
+        ctx.setLineDash([4, 6]);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(hx, board.y + 24);
+        ctx.lineTo(hx, board.y + board.h - 24);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(255, 190, 140, 0.65)';
+        ctx.fillText(h.label, hx, board.y + 18);
+        ctx.fillStyle = 'rgba(210, 165, 140, 0.48)';
+        ctx.fillText(h.name, hx, board.y + board.h - 10);
+      }
+      ctx.restore();
+
+      // Left nut and right saddle bars
+      ctx.fillStyle = '#5c4036';
+      ctx.fillRect(board.nutX - 6, board.y + 30, 12, board.h - 60);
+      ctx.fillRect(board.saddleX - 6, board.y + 30, 12, board.h - 60);
+      ctx.fillStyle = '#ff9a55';
+      ctx.fillRect(board.nutX - 1, board.y + 30, 2, board.h - 60);
+      ctx.fillRect(board.saddleX - 1, board.y + 30, 2, board.h - 60);
+    }
+
+    function drawWaveSegment(x1, x2, y, wave, thickness, color, glow, isHovered) {
+      const length = x2 - x1;
+      const segments = Math.max(24, Math.floor(length / 5));
+
+      ctx.save();
+      if (wave.amp > 0.3 || isHovered) {
+        ctx.shadowColor = glow;
+        ctx.shadowBlur = 8 + wave.amp * 0.9;
+      }
+
+      // Draw faint ghost envelope for standing wave readability
+      if (wave.amp > 1.2) {
+        ctx.strokeStyle = 'rgba(255, 170, 90, 0.2)';
+        ctx.lineWidth = 1.5;
+        for (const sign of [-1, 1]) {
+          ctx.beginPath();
+          for (let i = 0; i <= segments; i++) {
+            const t = i / segments;
+            const px = x1 + t * length;
+            const env = Math.sin(t * Math.PI) * wave.amp * sign;
+            if (i === 0) ctx.moveTo(px, y + env);
+            else ctx.lineTo(px, y + env);
+          }
+          ctx.stroke();
+        }
+      }
+
+      // Main vibrating string curve (fundamental + slight 2nd harmonic)
+      ctx.strokeStyle = isHovered ? '#fff2cc' : color;
+      ctx.lineWidth = thickness;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let i = 0; i <= segments; i++) {
+        const t = i / segments;
+        const px = x1 + t * length;
+        const fundamental = Math.sin(t * Math.PI) * Math.sin(wave.phase);
+        const harmonic2 = 0.22 * Math.sin(t * Math.PI * 2) * Math.sin(wave.phase * 2.02);
+        const py = y + (fundamental + harmonic2) * wave.amp;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawStringsAndBridges(board) {
+      for (let i = 0; i < strings.length; i++) {
+        const s = strings[i];
+        const sy = getStringY(board, i);
+        const bridgeX = board.nutX + s.bridgeRatio * board.span;
+
+        // Open string label & tuning peg on left
+        ctx.fillStyle = '#3b2628';
+        ctx.beginPath();
+        ctx.arc(board.x + 28, sy, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ff9852';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffcca6';
+        ctx.font = 'bold 11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(s.label, board.x + 28, sy + 4);
+
+        // Tail anchor on right
+        ctx.fillStyle = '#5a3a30';
+        ctx.fillRect(board.saddleX + 18, sy - 6, 16, 12);
+
+        // Left active segment (nut -> movable bridge)
+        drawWaveSegment(
+          board.nutX,
+          bridgeX,
+          sy,
+          s.leftWave,
+          s.thickness,
+          s.color,
+          s.glow,
+          hoverString === i
+        );
+
+        // Right complementary segment (movable bridge -> saddle)
+        drawWaveSegment(
+          bridgeX,
+          board.saddleX,
+          sy,
+          s.rightWave,
+          Math.max(1.8, s.thickness * 0.8),
+          'rgba(235, 160, 115, 0.72)',
+          '#ff7733',
+          hoverString === i
+        );
+
+        // Movable bridge
+        const isActive = activeBridge === i || hoverBridge === i;
+        ctx.save();
+        if (isActive) {
+          ctx.shadowColor = '#ff8833';
+          ctx.shadowBlur = 14;
+        }
+        ctx.fillStyle = isActive ? '#ff9944' : '#c97842';
+        ctx.beginPath();
+        ctx.moveTo(bridgeX, sy - 20);
+        ctx.lineTo(bridgeX + 10, sy + 18);
+        ctx.lineTo(bridgeX - 10, sy + 18);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = isActive ? '#fff0cc' : '#3a1d14';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Top notch highlight
+        ctx.fillStyle = '#fff3d6';
+        ctx.beginPath();
+        ctx.arc(bridgeX, sy, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Live frequency & harmonic badge above bridge
+        const freq = (s.baseFreq / s.bridgeRatio).toFixed(1);
+        const harm = getNearestHarmonic(s.bridgeRatio);
+        const pct = Math.round(s.bridgeRatio * 100);
+        const badgeText = harm ? `${harm.label} • ${freq} Hz` : `${pct}% • ${freq} Hz`;
+
+        ctx.font = 'bold 11px system-ui, sans-serif';
+        const tw = ctx.measureText(badgeText).width + 12;
+        ctx.fillStyle = 'rgba(18, 10, 12, 0.86)';
+        ctx.strokeStyle = harm ? 'rgba(255, 175, 85, 0.75)' : 'rgba(255, 120, 45, 0.35)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(bridgeX - tw / 2, sy - 42, tw, 18, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = harm ? '#ffe099' : '#f0cbb5';
+        ctx.textAlign = 'center';
+        ctx.fillText(badgeText, bridgeX, sy - 29);
+      }
+    }
+
+    function drawSparks() {
+      for (const p of sparks) {
+        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function loop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      update(dt);
+
+      const board = getBoard();
+      drawBackground(now * 0.001);
+      drawBoard(board);
+      drawStringsAndBridges(board);
+      drawSparks();
+
+      requestAnimationFrame(loop);
+    }
+
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
