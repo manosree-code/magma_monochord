@@ -532,10 +532,10 @@
     let H = 0;
     let snapEnabled = true;
 
-    // String ratio challenges (1:2, 1:3, 2:3, 3:4, and 1:4)
+    // String ratio challenges (1:2, 1:3, 2:3, 3:4, 1:4, plus difficult 2:5, 3:5, 4:5)
     const PUZZLES = [
       {
-        title: 'Challenge 1 of 5 • Ratio 1:2',
+        title: 'Challenge 1 of 8 • Ratio 1:2',
         prompt: 'Move the <strong>A2</strong> bridge to <strong>1/2</strong> (50%) of the string length.',
         targetStringIndex: 0,
         targetRatio: 1 / 2,
@@ -543,7 +543,7 @@
         label: '1:2 (Octave)',
       },
       {
-        title: 'Challenge 2 of 5 • Ratio 1:3',
+        title: 'Challenge 2 of 8 • Ratio 1:3',
         prompt: 'Move the <strong>A2</strong> bridge to <strong>1/3</strong> (33%) of the string length.',
         targetStringIndex: 0,
         targetRatio: 1 / 3,
@@ -551,7 +551,7 @@
         label: '1:3 (Twelfth)',
       },
       {
-        title: 'Challenge 3 of 5 • Ratio 2:3',
+        title: 'Challenge 3 of 8 • Ratio 2:3',
         prompt: 'Move the <strong>D3</strong> bridge to <strong>2/3</strong> (67%) of the string length.',
         targetStringIndex: 1,
         targetRatio: 2 / 3,
@@ -559,7 +559,7 @@
         label: '2:3 (Perfect Fifth)',
       },
       {
-        title: 'Challenge 4 of 5 • Ratio 3:4',
+        title: 'Challenge 4 of 8 • Ratio 3:4',
         prompt: 'Move the <strong>D3</strong> bridge to <strong>3/4</strong> (75%) of the string length.',
         targetStringIndex: 1,
         targetRatio: 3 / 4,
@@ -567,12 +567,36 @@
         label: '3:4 (Perfect Fourth)',
       },
       {
-        title: 'Challenge 5 of 5 • Ratio 1:4',
+        title: 'Challenge 5 of 8 • Ratio 1:4',
         prompt: 'Move the <strong>A3</strong> bridge to <strong>1/4</strong> (25%) of the string length.',
         targetStringIndex: 2,
         targetRatio: 1 / 4,
         tolerance: 0.025,
         label: '1:4 (Double Octave)',
+      },
+      {
+        title: 'Challenge 6 of 8 • Ratio 2:5 (Hard)',
+        prompt: 'Move the <strong>A2</strong> bridge to <strong>2/5</strong> (40%) of the string length.',
+        targetStringIndex: 0,
+        targetRatio: 2 / 5,
+        tolerance: 0.022,
+        label: '2:5 (Major Tenth)',
+      },
+      {
+        title: 'Challenge 7 of 8 • Ratio 3:5 (Hard)',
+        prompt: 'Move the <strong>D3</strong> bridge to <strong>3/5</strong> (60%) of the string length.',
+        targetStringIndex: 1,
+        targetRatio: 3 / 5,
+        tolerance: 0.022,
+        label: '3:5 (Major Sixth)',
+      },
+      {
+        title: 'Challenge 8 of 8 • Ratio 4:5 (Hard)',
+        prompt: 'Move the <strong>A3</strong> bridge to <strong>4/5</strong> (80%) of the string length.',
+        targetStringIndex: 2,
+        targetRatio: 4 / 5,
+        tolerance: 0.022,
+        label: '4:5 (Major Third)',
       },
     ];
     let currentPuzzleIdx = 0;
@@ -680,7 +704,7 @@
         });
         return;
       }
-      const labels = ['1:2', '1:3', '2:3', '3:4', '1:4'];
+      const labels = ['1:2', '1:3', '2:3', '3:4', '1:4', '2:5', '3:5', '4:5'];
       PUZZLES.forEach((_, idx) => {
         const pill = document.createElement('button');
         pill.type = 'button';
@@ -711,6 +735,7 @@
     const HARMONICS = [
       { ratio: 1 / 4, label: '1/4', name: '1:4' },
       { ratio: 1 / 3, label: '1/3', name: '1:3' },
+      { ratio: 2 / 5, label: '2/5', name: '2:5' },
       { ratio: 1 / 2, label: '1/2', name: 'Octave' },
       { ratio: 3 / 5, label: '3/5', name: 'Maj 6th' },
       { ratio: 2 / 3, label: '2/3', name: 'Fifth' },
@@ -1079,10 +1104,12 @@
         presetRow.className = 'preset-row';
         [
           { label: '1/4', val: 1 / 4 },
-          { label: '1/3', val: 1 / 3 },
+          { label: '2/5', val: 2 / 5 },
           { label: '1/2', val: 1 / 2 },
+          { label: '3/5', val: 3 / 5 },
           { label: '2/3', val: 2 / 3 },
           { label: '3/4', val: 3 / 4 },
+          { label: '4/5', val: 4 / 5 },
         ].forEach((pr) => {
           const btn = document.createElement('button');
           btn.type = 'button';
