@@ -501,17 +501,14 @@
     const LEVEL_4_REQUIRED = 4; // Complete any 4 challenges to unlock Level 4: Ember Vault
 
     let completedPuzzles = new Set();
-    let level3Unlocked = false;
-    let level4Unlocked = false;
+    let level3Unlocked = true;
+    let level4Unlocked = true;
     let level4Completed = false;
-    let level5Unlocked = false;
+    let level5Unlocked = true;
     try {
       const saved = JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}');
       if (Array.isArray(saved.completed)) completedPuzzles = new Set(saved.completed);
-      level3Unlocked = Boolean(saved.level3Unlocked) || completedPuzzles.size >= LEVEL_3_REQUIRED;
-      level4Unlocked = Boolean(saved.level4Unlocked) || completedPuzzles.size >= LEVEL_4_REQUIRED;
       level4Completed = Boolean(saved.level4Completed);
-      level5Unlocked = Boolean(saved.level5Unlocked) || level4Completed;
     } catch (_) {
       // Ignore storage errors
     }
@@ -881,22 +878,12 @@
         topLevelHint.innerHTML = `<strong>Goal:</strong> ${asm.description} • Complete all <strong>${total}</strong> puzzles to unlock the Exit Gate.`;
       }
 
-      exitGateBtn.classList.toggle('unlocked', allDone);
-      exitGateBtn.textContent = allDone ? '🚪 Exit Gate →' : `🔒 Exit Gate (${done}/${total})`;
+      exitGateBtn.classList.add('unlocked');
+      exitGateBtn.textContent = '🚪 Final Chamber (Lvl 5) →';
+      exitGateBtn.href = 'final_chamber.html';
     }
 
-    exitGateBtn.addEventListener('click', (e) => {
-      if (completedPuzzles.size < PUZZLES.length) {
-        e.preventDefault();
-        const remaining = PUZZLES.length - completedPuzzles.size;
-        showToast(`🔒 Exit Gate locked — complete ${remaining} more puzzle${remaining > 1 ? 's' : ''} to unlock!`);
-      }
-    });
-
-    function isAssemblyLocked(asm) {
-      if (asm.requiresUnlock === 'level3') return !level3Unlocked;
-      if (asm.requiresUnlock === 'level4') return !level4Unlocked;
-      if (asm.requiresUnlock === 'level5') return !level5Unlocked;
+    function isAssemblyLocked() {
       return false;
     }
 

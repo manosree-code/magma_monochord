@@ -552,8 +552,9 @@
             levelBannerTimer = 1.6;
             advanceLevelTimer = 1.3;
           } else {
-            levelBanner = 'Level 2 Clear! Well Done!';
-            levelBannerTimer = 2.0;
+            levelBanner = 'Level 2 Clear! Entering Level 3 (Monochord)...';
+            levelBannerTimer = 1.8;
+            setTimeout(() => { window.location.href = 'monochord.html'; }, 1500);
           }
         }
       }
