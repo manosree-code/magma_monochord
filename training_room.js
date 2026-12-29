@@ -142,6 +142,43 @@ const stalactites = Array.from({ length: 24 }, (_, i) => ({
   h: 32 + ((i * 19) % 68),
 }));
 
+// Multiple animated drifting volcanic fog layers
+const fogBanks = [
+  // Deep smoky back-cavern mist
+  ...Array.from({ length: 7 }, (_, i) => ({
+    x: i / 7,
+    yRatio: 0.28 + (i % 3) * 0.14,
+    wRatio: 0.34 + (i % 2) * 0.12,
+    h: 95 + (i % 3) * 35,
+    speed: 0.012 + (i % 3) * 0.005,
+    alpha: 0.08 + (i % 2) * 0.03,
+    tint: '140, 82, 70',
+    phase: i * 1.1,
+  })),
+  // Mid-ground warm ash haze
+  ...Array.from({ length: 6 }, (_, i) => ({
+    x: i / 6,
+    yRatio: 0.56 + (i % 2) * 0.1,
+    wRatio: 0.30 + (i % 3) * 0.08,
+    h: 72 + (i % 2) * 28,
+    speed: -0.018 - (i % 3) * 0.006,
+    alpha: 0.11 + (i % 2) * 0.03,
+    tint: '195, 92, 52',
+    phase: i * 1.7,
+  })),
+  // Low foreground heat fog skimming the lava pool
+  ...Array.from({ length: 6 }, (_, i) => ({
+    x: i / 6,
+    yRatio: 0.74 + (i % 2) * 0.05,
+    wRatio: 0.28 + (i % 2) * 0.14,
+    h: 58 + (i % 3) * 18,
+    speed: 0.028 + (i % 2) * 0.01,
+    alpha: 0.14,
+    tint: '255, 118, 52',
+    phase: i * 2.3,
+  })),
+];
+
 function triggerAttack() {
   if (player.attackCooldown > 0) return;
   player.attackTimer = 0.18;
@@ -286,18 +323,48 @@ function update(dt, nowSec) {
       e.x = Math.random();
     }
   }
+
+  for (const f of fogBanks) {
+    f.x += f.speed * dt;
+    if (f.x > 1.35) f.x = -0.35;
+    if (f.x < -0.35) f.x = 1.35;
+  }
+}
+
+function drawFog(t, layerFilter) {
+  for (const f of fogBanks) {
+    if (layerFilter === 'back' && f.yRatio >= 0.56) continue;
+    if (layerFilter === 'front' && f.yRatio < 0.56) continue;
+    const cx = f.x * W;
+    const cy = f.yRatio * H + Math.sin(t * 0.65 + f.phase) * 10;
+    const rx = f.wRatio * W * 0.5;
+    const ry = f.h * 0.5;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ry / rx);
+    const grad = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx);
+    grad.addColorStop(0, `rgba(${f.tint}, ${f.alpha})`);
+    grad.addColorStop(0.55, `rgba(${f.tint}, ${f.alpha * 0.45})`);
+    grad.addColorStop(1, `rgba(${f.tint}, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 }
 
 function drawScenery(t) {
   const lavaY = getLavaY();
   const sy = getFloorSurfaceY();
 
-  // Underground cavern gradient
+  // Dark underground cavern gradient
   const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#0c0609');
-  bg.addColorStop(0.55, '#1d0c10');
-  bg.addColorStop(0.84, '#38120e');
-  bg.addColorStop(1, '#5d190b');
+  bg.addColorStop(0, '#050204');
+  bg.addColorStop(0.55, '#12070b');
+  bg.addColorStop(0.84, '#2a0d0a');
+  bg.addColorStop(1, '#54160a');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, W, H);
 
@@ -470,9 +537,11 @@ function loop(now) {
 
   update(dt, t);
   drawScenery(t);
+  drawFog(t, 'back');
   drawPlatforms();
   drawDummy();
   drawPlayer();
+  drawFog(t, 'front');
   drawParticles(t);
 
   requestAnimationFrame(loop);
