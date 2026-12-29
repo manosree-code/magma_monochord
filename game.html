@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Magma Monochord — 5-Level Selection</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background: radial-gradient(circle at 50% 25%, #2b1010 0%, #120709 55%, #060304 100%);
+      color: #f6e7dc;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      overflow-x: hidden;
+    }
+    .fade-overlay {
+      position: fixed;
+      inset: 0;
+      background: #060304;
+      opacity: 1;
+      pointer-events: none;
+      transition: opacity 0.45s ease;
+      z-index: 50;
+    }
+    .fade-overlay.ready { opacity: 0; }
+    .fade-overlay.leaving { opacity: 1; pointer-events: auto; }
+
+    .header {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+    .header h1 {
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #ffab5e;
+      text-shadow: 0 0 24px rgba(255, 110, 35, 0.45);
+    }
+    .header p {
+      margin-top: 6px;
+      font-size: 14px;
+      color: #d9bfb0;
+    }
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+      margin-bottom: 22px;
+    }
+    .levels-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      width: 100%;
+      max-width: 1080px;
+    }
+    .level-card {
+      background: rgba(22, 11, 13, 0.85);
+      border: 1px solid rgba(255, 125, 55, 0.38);
+      border-radius: 14px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55);
+      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .level-card:hover {
+      transform: translateY(-4px);
+      border-color: rgba(255, 180, 95, 0.85);
+      box-shadow: 0 12px 32px rgba(255, 100, 30, 0.25);
+    }
+    .level-num {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #ff9a52;
+    }
+    .level-title {
+      font-size: 17px;
+      font-weight: 700;
+      color: #fff0e0;
+      margin-top: 2px;
+    }
+    .level-desc {
+      font-size: 12.5px;
+      color: #d6b8a8;
+      line-height: 1.45;
+    }
+    button, .btn {
+      appearance: none;
+      background: rgba(255, 115, 45, 0.2);
+      border: 1px solid rgba(255, 130, 55, 0.5);
+      color: #ffe4cf;
+      font-size: 12.5px;
+      font-weight: 700;
+      padding: 8px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+    button:hover, .btn:hover { background: rgba(255, 115, 45, 0.4); }
+    button:active, .btn:active { transform: translateY(1px); }
+    button.primary {
+      background: linear-gradient(135deg, #ff7b29, #d94814);
+      border-color: #ffbe80;
+      color: #fff8f0;
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 3, 4, 0.82);
+      backdrop-filter: blur(5px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 40;
+      padding: 20px;
+    }
+    .modal-backdrop.show { display: flex; }
+    .modal {
+      background: rgba(22, 11, 13, 0.96);
+      border: 2px solid rgba(255, 165, 80, 0.75);
+      border-radius: 16px;
+      padding: 26px 30px;
+      max-width: 420px;
+      width: 100%;
+      text-align: center;
+      box-shadow: 0 0 42px rgba(255, 110, 30, 0.4);
+    }
+    .modal.loss { border-color: rgba(255, 90, 70, 0.8); box-shadow: 0 0 42px rgba(220, 50, 30, 0.4); }
+    .modal h2 { font-size: 22px; margin-bottom: 8px; color: #ffe28a; }
+    .modal.loss h2 { color: #ff9c8a; }
+    .modal p { font-size: 13.5px; color: #e8cfc0; margin-bottom: 18px; line-height: 1.5; }
+    .modal-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <div class="fade-overlay" id="fadeOverlay"></div>
+
+  <header class="header">
+    <h1>Magma Monochord</h1>
+    <p>Select a volcanic chamber or monochord trial &bull; All 5 Levels</p>
+  </header>
+
+  <div class="toolbar">
+    <button id="soundToggleBtn" type="button">Sound FX: ON</button>
+    <button id="winPreviewBtn" type="button">Win Screen</button>
+    <button id="lossPreviewBtn" type="button">Loss Screen</button>
+    <button id="restartAllBtn" type="button">Restart Progress</button>
+  </div>
+
+  <main class="levels-grid" id="levelsGrid"></main>
+
+  <div class="modal-backdrop" id="resultModal">
+    <div class="modal" id="resultBox">
+      <h2 id="resultTitle">Victory!</h2>
+      <p id="resultMsg">You mastered the volcanic resonance.</p>
+      <div class="modal-actions">
+        <button class="primary" id="restartLevelBtn" type="button">Restart</button>
+        <button id="closeModalBtn" type="button">Level Select</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const fadeOverlay = document.getElementById('fadeOverlay');
+    const levelsGrid = document.getElementById('levelsGrid');
+    const soundToggleBtn = document.getElementById('soundToggleBtn');
+    const winPreviewBtn = document.getElementById('winPreviewBtn');
+    const lossPreviewBtn = document.getElementById('lossPreviewBtn');
+    const restartAllBtn = document.getElementById('restartAllBtn');
+    const resultModal = document.getElementById('resultModal');
+    const resultBox = document.getElementById('resultBox');
+    const resultTitle = document.getElementById('resultTitle');
+    const resultMsg = document.getElementById('resultMsg');
+    const restartLevelBtn = document.getElementById('restartLevelBtn');
+    const closeModalBtn = document.getElementById('closeModalBtn');
+
+    requestAnimationFrame(() => fadeOverlay.classList.add('ready'));
+
+    let soundOn = true;
+    let audioCtx = null;
+    function playTone(freq, duration = 0.25, type = 'triangle', vol = 0.16) {
+      if (!soundOn) return;
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (!audioCtx) return;
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.05);
+    }
+
+    function playWinSfx() {
+      [261.63, 329.63, 392.0, 523.25].forEach((f, i) => setTimeout(() => playTone(f, 0.45, 'triangle', 0.16), i * 95));
+    }
+
+    function playLossSfx() {
+      [164.81, 130.81, 98.0].forEach((f, i) => setTimeout(() => playTone(f, 0.35, 'sawtooth', 0.12), i * 110));
+    }
+
+    const LEVELS = [
+      { num: 'Level 1', title: 'Volcanic Training Room', desc: 'Dark cavern with drifting fog, movable bridge, activating vents, and dummy combat.', url: 'training_room.html' },
+      { num: 'Level 2', title: 'Magma Chamber', desc: 'Lava channels, floating basalt platforms, moving obstacles, and safe pathways.', url: 'magma_chamber.html' },
+      { num: 'Level 3', title: 'Monochord Trials', desc: 'Vibrating strings, movable bridges, and 1:2 to 4:5 ratio puzzles.', url: 'monochord.html' },
+      { num: 'Level 4', title: 'Ember Vault', desc: 'Multi-string assemblies, timed ratio challenges, and harmonic alignment.', url: 'monochord.html' },
+      { num: 'Level 5', title: 'Final Volcanic Chamber', desc: 'Giant central monochord, complex ratios, basalt vents, and victory finale.', url: 'final_chamber.html' },
+    ];
+
+    function navigateWithTransition(url) {
+      playTone(440, 0.22, 'triangle', 0.14);
+      fadeOverlay.classList.remove('ready');
+      fadeOverlay.classList.add('leaving');
+      setTimeout(() => { window.location.href = url; }, 380);
+    }
+
+    LEVELS.forEach((lvl) => {
+      const card = document.createElement('article');
+      card.className = 'level-card';
+      card.innerHTML = `
+        <div>
+          <div class="level-num">${lvl.num}</div>
+          <div class="level-title">${lvl.title}</div>
+        </div>
+        <p class="level-desc">${lvl.desc}</p>
+        <button class="primary" type="button">Play ${lvl.num} &rarr;</button>
+      `;
+      card.addEventListener('mouseenter', () => playTone(520, 0.08, 'sine', 0.05));
+      card.querySelector('button').addEventListener('click', () => navigateWithTransition(lvl.url));
+      levelsGrid.appendChild(card);
+    });
+
+    function showResult(isWin) {
+      resultBox.classList.toggle('loss', !isWin);
+      resultTitle.textContent = isWin ? '🎵 Victory!' : '🔥 Lava Defeat';
+      resultMsg.textContent = isWin
+        ? 'You mastered the volcanic monochord and completed the chamber!'
+        : 'You fell into the magma! Restart and try again.';
+      resultModal.classList.add('show');
+      if (isWin) playWinSfx();
+      else playLossSfx();
+    }
+
+    soundToggleBtn.addEventListener('click', () => {
+      soundOn = !soundOn;
+      soundToggleBtn.textContent = `Sound FX: ${soundOn ? 'ON' : 'OFF'}`;
+      if (soundOn) playTone(587.33, 0.15);
+    });
+
+    winPreviewBtn.addEventListener('click', () => showResult(true));
+    lossPreviewBtn.addEventListener('click', () => showResult(false));
+
+    restartAllBtn.addEventListener('click', () => {
+      try { localStorage.removeItem('magma_monochord_progress_v1'); } catch (_) {}
+      playTone(330, 0.2);
+      showResult(true);
+      resultTitle.textContent = 'Progress Restarted';
+      resultMsg.textContent = 'All saved puzzle progress has been reset.';
+    });
+
+    restartLevelBtn.addEventListener('click', () => {
+      resultModal.classList.remove('show');
+      navigateWithTransition('training_room.html');
+    });
+
+    closeModalBtn.addEventListener('click', () => {
+      resultModal.classList.remove('show');
+      playTone(392, 0.12);
+    });
+  </script>
+</body>
+</html>
