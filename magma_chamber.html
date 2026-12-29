@@ -98,6 +98,8 @@
     </div>
 
     <div class="panel nav">
+      <a class="btn" id="lvl1Btn" href="#" style="border-color:#ffbf80;background:rgba(255,120,40,0.45);">Lvl 1 (Easy)</a>
+      <a class="btn" id="lvl2Btn" href="#">Lvl 2 (Hard)</a>
       <a class="btn" href="index.html">&larr; Training Room</a>
       <a class="btn" href="monochord.html">Monochord &rarr;</a>
     </div>
@@ -224,18 +226,47 @@
       }
     }
 
-    // Solid ledges and floating basalt platforms (defined parametrically for responsive layout)
-    const platformDefs = [
-      // Starting solid basalt ledge (left)
-      { type: 'solid', xRatio: 0.04, yOff: 120, w: 170, h: 160, ampX: 0, ampY: 0, freq: 0, phase: 0 },
-      // Floating basalt platforms over lava channels
-      { type: 'float', xRatio: 0.24, yOff: 165, w: 126, h: 28, ampX: 0, ampY: 16, freq: 1.5, phase: 0.2 },
-      { type: 'float', xRatio: 0.40, yOff: 235, w: 132, h: 28, ampX: 46, ampY: 0, freq: 1.1, phase: 1.0 },
-      { type: 'float', xRatio: 0.58, yOff: 185, w: 124, h: 28, ampX: 0, ampY: 24, freq: 1.8, phase: 2.1 },
-      { type: 'float', xRatio: 0.72, yOff: 255, w: 118, h: 28, ampX: 34, ampY: 10, freq: 1.35, phase: 0.6 },
-      // Goal basalt ledge (right)
-      { type: 'solid', xRatio: 0.85, yOff: 160, w: 160, h: 200, ampX: 0, ampY: 0, freq: 0, phase: 0 },
+    // Level definitions: Level 1 is simpler with wide safe pathways; Level 2 is faster with more moving obstacles
+    const LEVELS = [
+      {
+        name: 'Lvl 1: Safe Bridge',
+        platforms: [
+          { type: 'solid', safe: true, xRatio: 0.04, yOff: 125, w: 185, h: 165, ampX: 0, ampY: 0, freq: 0, phase: 0 },
+          { type: 'float', safe: true, xRatio: 0.25, yOff: 145, w: 155, h: 28, ampX: 0, ampY: 8, freq: 0.9, phase: 0.2 },
+          { type: 'float', safe: true, xRatio: 0.45, yOff: 175, w: 160, h: 28, ampX: 18, ampY: 0, freq: 0.7, phase: 1.0 },
+          { type: 'float', safe: true, xRatio: 0.66, yOff: 165, w: 155, h: 28, ampX: 0, ampY: 10, freq: 0.95, phase: 2.0 },
+          { type: 'solid', safe: true, xRatio: 0.85, yOff: 160, w: 165, h: 200, ampX: 0, ampY: 0, freq: 0, phase: 0 },
+        ],
+        obstacles: [
+          // Single slow vertical magma orb between middle platforms
+          { xRatio: 0.59, yOff: 235, r: 15, ampX: 0, ampY: 58, freq: 1.15, phase: 0 },
+        ],
+      },
+      {
+        name: 'Lvl 2: Magma Gauntlet',
+        platforms: [
+          { type: 'solid', safe: true, xRatio: 0.04, yOff: 120, w: 155, h: 160, ampX: 0, ampY: 0, freq: 0, phase: 0 },
+          { type: 'float', safe: false, xRatio: 0.23, yOff: 170, w: 118, h: 28, ampX: 0, ampY: 22, freq: 1.65, phase: 0.2 },
+          { type: 'float', safe: true, xRatio: 0.40, yOff: 235, w: 128, h: 28, ampX: 48, ampY: 0, freq: 1.25, phase: 1.0 },
+          { type: 'float', safe: false, xRatio: 0.58, yOff: 190, w: 112, h: 28, ampX: 0, ampY: 28, freq: 1.95, phase: 2.1 },
+          { type: 'float', safe: false, xRatio: 0.72, yOff: 260, w: 108, h: 28, ampX: 38, ampY: 12, freq: 1.5, phase: 0.6 },
+          { type: 'solid', safe: true, xRatio: 0.85, yOff: 160, w: 155, h: 200, ampX: 0, ampY: 0, freq: 0, phase: 0 },
+        ],
+        obstacles: [
+          { xRatio: 0.31, yOff: 220, r: 16, ampX: 0, ampY: 78, freq: 1.95, phase: 0.4 },
+          { xRatio: 0.52, yOff: 255, r: 18, ampX: 64, ampY: 0, freq: 1.75, phase: 1.2 },
+          { xRatio: 0.71, yOff: 210, r: 16, ampX: 0, ampY: 82, freq: 2.2, phase: 2.5 },
+        ],
+      },
     ];
+
+    let currentLevelIdx = 0;
+    let platformDefs = LEVELS[0].platforms;
+    let obstacleDefs = LEVELS[0].obstacles;
+    let activeObstacles = [];
+    let levelBanner = '';
+    let levelBannerTimer = 0;
+    let advanceLevelTimer = 0;
 
     let platforms = [];
     function computePlatforms(time) {
@@ -254,7 +285,36 @@
           dy: prev ? y - prev.y : 0,
         };
       });
+
+      activeObstacles = obstacleDefs.map((o) => ({
+        ...o,
+        x: W * o.xRatio + Math.sin(time * o.freq + o.phase) * o.ampX,
+        y: lavaY - o.yOff + Math.sin(time * o.freq * 1.1 + o.phase) * o.ampY,
+      }));
     }
+
+    const lvl1Btn = document.getElementById('lvl1Btn');
+    const lvl2Btn = document.getElementById('lvl2Btn');
+
+    function loadLevel(idx) {
+      currentLevelIdx = idx;
+      platformDefs = LEVELS[idx].platforms;
+      obstacleDefs = LEVELS[idx].obstacles;
+      platforms = [];
+      computePlatforms(elapsed);
+      respawnPlayer(false);
+      advanceLevelTimer = 0;
+      levelBanner = LEVELS[idx].name;
+      levelBannerTimer = 1.8;
+      updateStats();
+      lvl1Btn.style.background = idx === 0 ? 'rgba(255,120,40,0.45)' : 'rgba(255,115,45,0.16)';
+      lvl1Btn.style.borderColor = idx === 0 ? '#ffbf80' : 'rgba(255,125,55,0.45)';
+      lvl2Btn.style.background = idx === 1 ? 'rgba(255,120,40,0.45)' : 'rgba(255,115,45,0.16)';
+      lvl2Btn.style.borderColor = idx === 1 ? '#ffbf80' : 'rgba(255,125,55,0.45)';
+    }
+
+    lvl1Btn.addEventListener('click', (e) => { e.preventDefault(); loadLevel(0); });
+    lvl2Btn.addEventListener('click', (e) => { e.preventDefault(); loadLevel(1); });
 
     // Player & game state
     let crystalsCollected = 0;
@@ -278,7 +338,7 @@
     };
 
     function updateStats() {
-      statsEl.textContent = `Crystals: ${crystalsCollected}  |  Lava Falls: ${lavaFalls}`;
+      statsEl.textContent = `${LEVELS[currentLevelIdx].name}  |  Crystals: ${crystalsCollected}  |  Falls: ${lavaFalls}`;
     }
 
     function respawnPlayer(countFall = false) {
@@ -322,6 +382,13 @@
       if (player.jumpBuffer > 0) player.jumpBuffer -= dt;
       if (player.invulnTimer > 0) player.invulnTimer -= dt;
       if (crystalRespawnTimer > 0) crystalRespawnTimer -= dt;
+      if (levelBannerTimer > 0) levelBannerTimer -= dt;
+      if (advanceLevelTimer > 0) {
+        advanceLevelTimer -= dt;
+        if (advanceLevelTimer <= 0) {
+          loadLevel((currentLevelIdx + 1) % LEVELS.length);
+        }
+      }
 
       // Horizontal smooth movement
       let move = 0;
@@ -455,8 +522,21 @@
         if (pl.life <= 0) ventPlumes.splice(i, 1);
       }
 
+      // Moving environmental obstacle collision (circle vs player center)
+      if (player.invulnTimer <= 0) {
+        const px = player.x + player.w / 2;
+        const py = player.y + player.h / 2;
+        for (const o of activeObstacles) {
+          if (Math.hypot(px - o.x, py - o.y) < o.r + 14) {
+            spawnParticles(px, py, 20, '#ff4d24', 240);
+            respawnPlayer(true);
+            break;
+          }
+        }
+      }
+
       // Magma crystal collectible on the right basalt ledge
-      if (crystalRespawnTimer <= 0) {
+      if (crystalRespawnTimer <= 0 && advanceLevelTimer <= 0) {
         const goal = platforms[platforms.length - 1];
         const cx = goal.x + goal.w / 2;
         const cy = goal.y - 38 + Math.sin(elapsed * 3.5) * 6;
@@ -464,9 +544,17 @@
         const py = player.y + player.h / 2;
         if (Math.hypot(px - cx, py - cy) < 34) {
           crystalsCollected += 1;
-          crystalRespawnTimer = 2.4;
+          crystalRespawnTimer = 2.0;
           updateStats();
-          spawnParticles(cx, cy, 26, '#ffe066', 240);
+          spawnParticles(cx, cy, 28, '#ffe066', 250);
+          if (currentLevelIdx === 0) {
+            levelBanner = 'Level 1 Clear! Moving to Level 2...';
+            levelBannerTimer = 1.6;
+            advanceLevelTimer = 1.3;
+          } else {
+            levelBanner = 'Level 2 Clear! Well Done!';
+            levelBannerTimer = 2.0;
+          }
         }
       }
 
@@ -710,6 +798,83 @@
       }
     }
 
+    function drawObstaclesAndPaths(time) {
+      // Safe pathway stepping dots connecting adjacent platforms
+      ctx.save();
+      ctx.strokeStyle = currentLevelIdx === 0 ? 'rgba(110, 240, 155, 0.34)' : 'rgba(255, 190, 100, 0.22)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 9]);
+      for (let i = 0; i < platforms.length - 1; i++) {
+        const a = platforms[i];
+        const b = platforms[i + 1];
+        ctx.beginPath();
+        ctx.moveTo(a.x + a.w, a.y + 4);
+        ctx.lineTo(b.x, b.y + 4);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Glowing safe-ledge trim on marked safe platforms
+      for (const p of platforms) {
+        if (p.safe) {
+          ctx.fillStyle = 'rgba(102, 240, 150, 0.72)';
+          ctx.fillRect(p.x + 8, p.y, p.w - 16, 3);
+        }
+      }
+
+      // Moving magma obstacle orbs + patrol track hints
+      const lavaY = getLavaY();
+      for (const o of activeObstacles) {
+        const trackX = W * o.xRatio;
+        const trackY = lavaY - o.yOff;
+
+        ctx.save();
+        // Faint patrol path line so players can read obstacle timing
+        ctx.strokeStyle = 'rgba(255, 80, 40, 0.28)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.moveTo(trackX - o.ampX, trackY - o.ampY);
+        ctx.lineTo(trackX + o.ampX, trackY + o.ampY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Glowing hazard orb
+        ctx.shadowColor = '#ff3b14';
+        ctx.shadowBlur = 18;
+        ctx.fillStyle = '#ff4d1a';
+        ctx.beginPath();
+        ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Inner pulsing core
+        ctx.fillStyle = Math.sin(time * 8 + o.phase) > 0 ? '#ffe066' : '#ffaa33';
+        ctx.beginPath();
+        ctx.arc(o.x, o.y, o.r * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Level banner overlay
+      if (levelBannerTimer > 0 && levelBanner) {
+        ctx.save();
+        ctx.font = 'bold 20px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        const tw = ctx.measureText(levelBanner).width + 36;
+        ctx.fillStyle = 'rgba(18, 10, 12, 0.88)';
+        ctx.strokeStyle = '#ffad66';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(W / 2 - tw / 2, 74, tw, 40, 10);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffe6b8';
+        ctx.fillText(levelBanner, W / 2, 101);
+        ctx.restore();
+      }
+    }
+
     function drawLavaPool(time) {
       const lavaY = getLavaY();
       const grad = ctx.createLinearGradient(0, lavaY, 0, H);
@@ -846,6 +1011,7 @@
       drawBackground(t);
       drawBasaltVents(t);
       drawPlatforms(t);
+      drawObstaclesAndPaths(t);
       drawPlayer();
       drawLavaPool(t);
       drawParticles(t);
