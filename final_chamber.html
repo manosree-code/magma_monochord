@@ -85,6 +85,35 @@
       background: rgba(255, 125, 40, 0.55);
       border-color: #ffcf86;
     }
+    .edu-panel {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: calc(100vw - 32px);
+      background: rgba(16, 8, 10, 0.88);
+      border: 1px solid rgba(255, 130, 55, 0.45);
+      border-radius: 12px;
+      padding: 10px 16px;
+      backdrop-filter: blur(6px);
+      box-shadow: 0 6px 26px rgba(0, 0, 0, 0.65);
+    }
+    .edu-info { display: flex; flex-direction: column; gap: 2px; max-width: 440px; }
+    .edu-title { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #ffab5e; }
+    .edu-desc { font-size: 12.5px; color: #f6e7dc; }
+    .edu-note { font-size: 11.5px; color: #d8b5a0; }
+    .edu-pills { display: flex; gap: 6px; margin-top: 4px; }
+    .edu-pill { padding: 2px 8px; font-size: 11px; border-radius: 999px; }
+    .edu-pill.done { background: rgba(38, 166, 91, 0.35); border-color: rgba(102, 255, 153, 0.75); color: #d7ffe4; }
+    .edu-pill.current { border-color: #ffcf86; }
+    .edu-feedback { font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 8px; display: none; }
+    .edu-feedback.ok { display: inline-block; background: rgba(38, 166, 91, 0.3); border: 1px solid rgba(102, 255, 153, 0.7); color: #d7ffe4; }
+    .edu-feedback.err { display: inline-block; background: rgba(214, 69, 48, 0.3); border: 1px solid rgba(255, 118, 92, 0.7); color: #ffd8d1; }
   </style>
 </head>
 <body>
@@ -106,6 +135,21 @@
     </div>
   </div>
 
+  <div class="edu-panel">
+    <div class="edu-info">
+      <div class="edu-title" id="eduTitle">Final Challenge 1 of 3 • Pythagorean Consonance</div>
+      <div class="edu-desc" id="eduDesc">Align <strong>C2 → 1/2</strong> and <strong>G2 → 2/3</strong>.</div>
+      <div class="edu-note" id="eduNote">1/2 doubles frequency (Octave); 2/3 produces the Perfect Fifth (3:2).</div>
+      <div class="edu-pills" id="eduPills"></div>
+    </div>
+    <div class="controls">
+      <button id="prevEduBtn" type="button">&larr; Prev</button>
+      <button id="checkEduBtn" type="button">Check Challenge</button>
+      <button id="nextEduBtn" type="button">Next &rarr;</button>
+    </div>
+    <div id="eduFeedback" class="edu-feedback" role="status" aria-live="polite"></div>
+  </div>
+
   <script>
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
@@ -113,6 +157,79 @@
     const pluckAllBtn = document.getElementById('pluckAllBtn');
     const snapBtn = document.getElementById('snapBtn');
     const resetBtn = document.getElementById('resetBtn');
+    const eduTitle = document.getElementById('eduTitle');
+    const eduDesc = document.getElementById('eduDesc');
+    const eduNote = document.getElementById('eduNote');
+    const eduPills = document.getElementById('eduPills');
+    const prevEduBtn = document.getElementById('prevEduBtn');
+    const checkEduBtn = document.getElementById('checkEduBtn');
+    const nextEduBtn = document.getElementById('nextEduBtn');
+    const eduFeedback = document.getElementById('eduFeedback');
+
+    const EDU_CHALLENGES = [
+      {
+        title: 'Final Challenge 1 of 3 • Pythagorean Consonance',
+        desc: 'Align <strong>C2 → 1/2</strong> and <strong>G2 → 2/3</strong>.',
+        note: '1/2 doubles frequency (Octave 2:1); 2/3 creates the Perfect Fifth (3:2).',
+        targets: [
+          { idx: 0, ratio: 1 / 2, label: '1/2' },
+          { idx: 1, ratio: 2 / 3, label: '2/3' },
+        ],
+      },
+      {
+        title: 'Final Challenge 2 of 3 • Just Intonation Triad',
+        desc: 'Align <strong>C2 → 1/2</strong>, <strong>G2 → 2/3</strong>, <strong>C3 → 3/4</strong>, and <strong>E3 → 4/5</strong>.',
+        note: 'Whole-number ratios 1/2, 2/3, 3/4 (Fourth), and 4/5 (Major Third) form pure harmony.',
+        targets: [
+          { idx: 0, ratio: 1 / 2, label: '1/2' },
+          { idx: 1, ratio: 2 / 3, label: '2/3' },
+          { idx: 2, ratio: 3 / 4, label: '3/4' },
+          { idx: 3, ratio: 4 / 5, label: '4/5' },
+        ],
+      },
+      {
+        title: 'Final Challenge 3 of 3 • Complex Harmonic Finale',
+        desc: 'Align <strong>C2 → 2/5</strong>, <strong>G2 → 3/5</strong>, <strong>C3 → 4/5</strong>, and <strong>E3 → 5/8</strong>.',
+        note: 'Higher-order ratios (2:5, 3:5, 4:5, 5:8) produce rich, shimmering overtones.',
+        targets: [
+          { idx: 0, ratio: 2 / 5, label: '2/5' },
+          { idx: 1, ratio: 3 / 5, label: '3/5' },
+          { idx: 2, ratio: 4 / 5, label: '4/5' },
+          { idx: 3, ratio: 5 / 8, label: '5/8' },
+        ],
+      },
+    ];
+    let eduIdx = 0;
+    const completedEdu = new Set();
+
+    function renderEdu() {
+      const ch = EDU_CHALLENGES[eduIdx];
+      eduTitle.textContent = `${ch.title} • (${completedEdu.size}/${EDU_CHALLENGES.length})`;
+      eduDesc.innerHTML = ch.desc;
+      eduNote.textContent = ch.note;
+      eduFeedback.className = 'edu-feedback';
+      eduFeedback.textContent = '';
+
+      // Update string target diamonds to match active educational challenge
+      strings.forEach((s, i) => {
+        const match = ch.targets.find((t) => t.idx === i);
+        if (match) {
+          s.targetRatio = match.ratio;
+          s.targetLabel = match.label;
+        }
+      });
+
+      eduPills.innerHTML = '';
+      EDU_CHALLENGES.forEach((_, i) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const done = completedEdu.has(i);
+        btn.className = 'edu-pill' + (done ? ' done' : '') + (i === eduIdx ? ' current' : '');
+        btn.textContent = `${done ? '✓ ' : ''}Puzzle ${i + 1}`;
+        btn.addEventListener('click', () => { eduIdx = i; renderEdu(); });
+        eduPills.appendChild(btn);
+      });
+    }
 
     let W = 0;
     let H = 0;
@@ -325,6 +442,45 @@
       strings.forEach((s) => { s.bridgeRatio = s.startRatio; });
       checkAlignment(false);
     });
+
+    checkEduBtn.addEventListener('click', () => {
+      const ch = EDU_CHALLENGES[eduIdx];
+      const misses = [];
+      const board = getBoard();
+      for (const t of ch.targets) {
+        const s = strings[t.idx];
+        const diff = s.bridgeRatio - t.ratio;
+        if (Math.abs(diff) > 0.022) {
+          misses.push(`${s.label}: slide ${diff > 0 ? 'left' : 'right'} (→${t.label})`);
+        }
+      }
+      if (misses.length === 0) {
+        completedEdu.add(eduIdx);
+        renderEdu();
+        eduFeedback.className = 'edu-feedback ok';
+        eduFeedback.textContent = completedEdu.size === EDU_CHALLENGES.length
+          ? 'Mastery Complete! All 3 Final Challenges Solved!'
+          : 'Correct! Challenge solved!';
+        ch.targets.forEach((t, k) => {
+          setTimeout(() => pluckString(t.idx, 'left', null, 0.95), k * 110);
+          spawnSparks(board.nutX + strings[t.idx].bridgeRatio * board.span, getStringY(board, t.idx), 18, '#66ff99');
+        });
+      } else {
+        eduFeedback.className = 'edu-feedback err';
+        eduFeedback.textContent = `Adjust: ${misses.join(' • ')}`;
+      }
+    });
+
+    prevEduBtn.addEventListener('click', () => {
+      eduIdx = (eduIdx - 1 + EDU_CHALLENGES.length) % EDU_CHALLENGES.length;
+      renderEdu();
+    });
+    nextEduBtn.addEventListener('click', () => {
+      eduIdx = (eduIdx + 1) % EDU_CHALLENGES.length;
+      renderEdu();
+    });
+
+    renderEdu();
 
     let lastTime = performance.now();
     function update(dt, t) {
